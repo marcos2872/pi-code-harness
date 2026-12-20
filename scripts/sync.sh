@@ -74,6 +74,39 @@ remove_previous() {
   return "$status"
 }
 
+package_registered() {
+  [ -f "$AGENT_DIR/settings.json" ] || return 1
+  node -e '
+    const fs = require("fs");
+    try {
+      const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      process.exit(Array.isArray(s.packages) && s.packages.includes(process.argv[2]) ? 0 : 1);
+    } catch {
+      process.exit(1);
+    }
+  ' "$AGENT_DIR/settings.json" "$1"
+}
+
+sync_ponytail() {
+  local source="git:github.com/DietrichGebert/ponytail"
+  local legacy="npm:@dietrichgebert/ponytail"
+
+  if package_registered "$source"; then
+    echo "→ ponytail: atualizando pelo Pi ('pi update $source')"
+    if ! "$PI_BIN" --agent-dir "$AGENT_DIR" update "$source"; then
+      echo "aviso: ponytail update não concluiu (sem rede ou falha no git); mantendo a versão instalada." >&2
+    fi
+  else
+    echo "→ ponytail: instalando pelo Pi ('pi install $source')"
+    "$PI_BIN" --agent-dir "$AGENT_DIR" install "$source"
+  fi
+
+  if package_registered "$legacy"; then
+    echo "→ ponytail: removendo registro npm legado ($legacy) para não duplicar"
+    "$PI_BIN" --agent-dir "$AGENT_DIR" remove "$legacy"
+  fi
+}
+
 sync_ai_memory() {
   local ai_bin="${AI_MEMORY_BIN:-}"
   local installed_now=0
@@ -175,9 +208,11 @@ fi
 echo "→ registrando no Pi ($AGENT_DIR): $TARGET"
 "$PI_BIN" --agent-dir "$AGENT_DIR" install "$TARGET"
 
+sync_ai_memory
+sync_ponytail
+
 if [ "$MODE" = "copy" ]; then
-  sync_ai_memory
-  echo "sync ok: cópia $SYNC_DIR instalada em $AGENT_DIR; ai-memory instalado/atualizado e ligado ao Pi (outros pacotes, skills e MCP preservados)"
+  echo "sync ok: cópia $SYNC_DIR instalada em $AGENT_DIR; ai-memory e ponytail instalados/atualizados (outros pacotes, skills e MCP preservados)"
 else
-  echo "sync-local ok: clone $ROOT_ABS instalado em $AGENT_DIR (outros pacotes, skills e MCP preservados)"
+  echo "sync-local ok: clone $ROOT_ABS instalado em $AGENT_DIR; ai-memory e ponytail instalados/atualizados (outros pacotes, skills e MCP preservados)"
 fi

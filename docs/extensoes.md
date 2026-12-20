@@ -124,15 +124,25 @@ Port MIT de `amosblomqvist/pi-interactive-subagents` (ver `pi/subagents/LICENSE`
 - O diretório local ignorado `claude-code/` permanece no `.gitignore` como captura de referência de 327 MB (não versionado).
 - Não foram portados do `agents-config`: `prompt-snippets.ts`/`snippets/`, skills/prompts globais e extensões fora do escopo (`browser-use` etc. — o `browser/` é a extensão Chrome MV3 própria).
 
-## ai-memory (integração externa via `make sync`)
+## ai-memory (integração externa via `make sync`/`make sync-local`)
 
-O [akitaonrails/ai-memory](https://github.com/akitaonrails/ai-memory) não é vendorizado neste repositório; ele é instalado/atualizado pelo método oficial durante o `make sync`:
+O [akitaonrails/ai-memory](https://github.com/akitaonrails/ai-memory) não é vendorizado neste repositório; ele é instalado/atualizado pelo método oficial durante o `make sync` e o `make sync-local`:
 
 - Binário ausente: baixa e executa `https://github.com/akitaonrails/ai-memory/releases/latest/download/install.sh` (instala em `~/.local/lib/ai-memory`, link em `~/.local/bin/ai-memory`, checksum verificado pelo próprio instalador).
 - Binário presente: executa `ai-memory upgrade` (com `PI_CODING_AGENT_DIR` apontando para o agent dir alvo); se a instalação for gerenciada por pacote ou não houver rede, avisa e mantém a versão instalada.
 - Sempre aplica `ai-memory setup --yes --agent pi` com `PI_CODING_AGENT_DIR="$AGENT_DIR"`: configura o serviço do usuário/data dir, hooks, MCP/agente Pi e skills oficiais, gerando `$AGENT_DIR/extensions/ai-memory-pi.ts`.
-- O `make sync-local` não altera o ai-memory; apenas troca o registro do pacote Pi para este clone.
-- Serviço e dados padrão do ai-memory (Linux): `~/.local/share/ai-memory`, unidade `~/.config/systemd/user/ai-memory.service`; o setup é idempotente e reaplicar `make sync` não duplica entradas. Detalhes oficiais: `ai-memory --help` e o repositório do projeto.
+- O `make sync-local` também instala/atualiza o ai-memory; a diferença é que ele registra o clone do repositório como pacote Pi em vez da cópia.
+- Serviço e dados padrão do ai-memory (Linux): `~/.local/share/ai-memory`, unidade `~/.config/systemd/user/ai-memory.service`; o setup é idempotente e reaplicar `make sync`/`make sync-local` não duplica entradas. Detalhes oficiais: `ai-memory --help` e o repositório do projeto.
+
+## ponytail (pacote oficial do Pi via `make sync`/`make sync-local`)
+
+O [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) não é vendorizado neste repositório; ele é instalado/atualizado como pacote oficial do Pi durante o `make sync` e o `make sync-local`:
+
+- O script usa `pi install git:github.com/DietrichGebert/ponytail` quando o pacote não está registrado e `pi update git:github.com/DietrichGebert/ponytail` quando já está; o Pi clona o repositório em `<agent-dir>/git/github.com/DietrichGebert/ponytail`. Se o update falhar (sem rede ou falha no git), emite aviso e mantém a versão instalada.
+- Se a entrada npm legada `npm:@dietrichgebert/ponytail` ainda existir em `settings.json`, ela é removida com `pi remove` depois de o fonte oficial estar registrado, para evitar extensão/skills duplicadas; demais pacotes não são tocados.
+- O pacote fornece a extensão do Pi (`pi-extension/index.js`), as skills de estilo enxuto e os comandos `/ponytail [lite|full|ultra|off]`, `/ponytail-review`, `/ponytail-audit`, `/ponytail-debt`, `/ponytail-gain` e `/ponytail-task-to-pr`. Por padrão o modo ativo é `full`; ajuste por sessão com `/ponytail` ou globalmente com `PONYTAIL_DEFAULT_MODE`/`~/.config/ponytail/config.json`.
+- O `make sync-local` também instala/atualiza o ponytail; a diferença é que ele registra o clone do repositório como pacote Pi em vez da cópia. A instalação/atualização oficial requer `git` e, para atualizar, rede.
+- Evidência resumida: o benchmark do autor (Opus 5.5, Claude Code, 39 tarefas) mostra menos linhas/tokens/custo/tempo com testes e checagens de segurança equivalentes; benchmarks independentes citados pelo projeto indicam menor volume de código, mas possível corte de tratamento de entradas inválidas em parte das tarefas e maior custo de processo em tarefas longas de implementação forçada. Por isso o estilo deve ser combinado com revisão e testes.
 
 ## Fontes e licenças
 
