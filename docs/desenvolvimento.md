@@ -45,8 +45,8 @@ O Makefile copia `models-store.json`/`models.json`, `settings.json` mínimo (pro
 | `make test` | `node --test tests/*.test.ts pi/lib/*.test.ts pi/subagents/*.test.ts`. |
 | `make smoke` | `bash scripts/smoke.sh` (testes + carregamento isolado). |
 | `make benchmark` | `bash scripts/benchmark.sh` (A/B em fixtures; sobrescreve `docs/benchmark.md`). |
-| `make sync` | Copia o app para `SYNC_DIR` (default `~/.local/share/pi-code-harness`), instala deps na cópia e registra a cópia no Pi em `SYNC_AGENT_DIR` (default `GLOBAL_AGENT_DIR`), removendo antes instalações anteriores do próprio pacote (`ROOT` e `SYNC_DIR`). |
-| `make sync-local` | Executa `make deps` e registra `ROOT` (este clone) no Pi em `SYNC_AGENT_DIR`, removendo a cópia/registro anterior do pacote. |
+| `make sync` | Copia o app para `SYNC_DIR` (default `~/.local/share/pi-code-harness`), instala deps na cópia, registra a cópia no Pi em `SYNC_AGENT_DIR` (default `GLOBAL_AGENT_DIR`) removendo antes instalações anteriores do próprio pacote, e instala/atualiza o ai-memory pelo método oficial (`install.sh`, `ai-memory upgrade` e `ai-memory setup --yes --agent pi`). |
+| `make sync-local` | Executa `make deps` e registra `ROOT` (este clone) no Pi em `SYNC_AGENT_DIR`, removendo a cópia/registro anterior do pacote; não altera o ai-memory. |
 | `make clean-iso` | Remove `.pi/pi-isolated`. |
 
 Variáveis: `PI` (binário), `GLOBAL_AGENT_DIR`, `ISO_AGENT_DIR`, `PI_FLAGS` (`--no-approve` por padrão), `PI_ARGS`, `COPY_AUTH`, `PROVIDER`, `MODEL`, `THINKING`, `XDG_DATA_HOME`, `SYNC_DIR`, `SYNC_AGENT_DIR`; detalhes em [Configuração](configuracao.md#variáveis-de-ambiente).
@@ -57,6 +57,11 @@ Variáveis: `PI` (binário), `GLOBAL_AGENT_DIR`, `ISO_AGENT_DIR`, `PI_FLAGS` (`-
 - `make sync-local` (`scripts/sync.sh local`): exige `node_modules` no clone (o alvo depende de `make deps`), remove o registro de `SYNC_DIR` e de `ROOT`, e chama `pi --agent-dir "$SYNC_AGENT_DIR" install "$ROOT"`. Não apaga os arquivos da cópia antiga; ela apenas deixa de estar registrada.
 - Antes de instalar, o script remove os registros anteriores de `ROOT` e `SYNC_DIR` via `pi remove` (ignorando `No matching package found`), evitando duplicar o mesmo pacote. O `pi install`/`remove` altera somente a declaração deste pacote em `settings.json`; outros pacotes, skills, prompts, MCP e configurações ficam intactos.
 - O sync normal mantém o `node_modules` da cópia entre execuções (o `rsync --delete` não remove diretórios excluídos) e reespelha os demais arquivos, substituindo código antigo sem acumular arquivos.
+- Em `make sync` (modo `copy`), após registrar o pacote, o script integra o [ai-memory](https://github.com/akitaonrails/ai-memory) usando os métodos oficiais:
+  - se `ai-memory` não está instalado (nem em `PATH` nem em `~/.local/bin/ai-memory`), baixa `https://github.com/akitaonrails/ai-memory/releases/latest/download/install.sh` (com `curl` ou `wget`) e executa com `sh`; o próprio `install.sh` verifica o checksum do release;
+  - se já existe, executa `PI_CODING_AGENT_DIR="$AGENT_DIR" ai-memory upgrade`; se o upgrade não concluir (instalação gerenciada por pacote ou sem rede), emite aviso e segue com a versão instalada (exit 0);
+  - aplica `PI_CODING_AGENT_DIR="$AGENT_DIR" ai-memory setup --yes --agent pi`, que configura serviço, MCP/agente Pi, hooks e skills oficiais e gera `$AGENT_DIR/extensions/ai-memory-pi.ts`. O setup é idempotente (reaplicar não duplica).
+- Em `make sync-local` o ai-memory não é instalado, atualizado nem reconfigurado; use `make sync` quando quiser garantir a versão oficial e o wiring no Pi.
 
 ## Testes
 

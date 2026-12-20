@@ -34,7 +34,7 @@ pi (host Pi 1.10+)
 | `skills/` | 4 skills do pacote: `code-review`, `dataviz`, `simplify`, `verify`. |
 | `prompts/` | Templates de prompt: `plan.md`, `review.md`, `verify.md`. |
 | `tests/` | Testes unitários e de carregamento (`node --test`). |
-| `scripts/` | `smoke.sh` (testes + carregamento isolado), `benchmark.sh` (A/B em fixtures) e `sync.sh` (registro no Pi em modo cópia ou clone local). |
+| `scripts/` | `smoke.sh` (testes + carregamento isolado), `benchmark.sh` (A/B em fixtures) e `sync.sh` (registro no Pi em modo cópia ou clone local; no modo cópia também instala/atualiza o ai-memory oficial). |
 | `docs/` | Esta documentação e `benchmark.md`. |
 | `Makefile` | Atalhos de dependências, agente isolado, testes, smoke, benchmark e build do browser. |
 | `.pi/plans/` | Planos históricos de implementação do harness e da integração das extensões. |

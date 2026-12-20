@@ -27,8 +27,8 @@ make deps
 pi -e "$PWD"
 ```
 
-- `make sync` copia o app para `~/.local/share/pi-code-harness` (configurável por `SYNC_DIR`), prepara a cópia para uso e registra o pacote no agent dir do Pi (`~/.pi/agent` por padrão, configurável por `SYNC_AGENT_DIR`). Cada execução substitui os arquivos da cópia e a instalação anterior do próprio pacote, sem duplicar entradas e sem mexer em outros pacotes, skills, MCP ou configurações do Pi.
-- `make sync-local` não copia arquivos: desregistra a cópia e registra este repositório como pacote no Pi, para as alterações do clone valerem após `/reload` (ou nova sessão); `make deps` é executado antes pelo alvo.
+- `make sync` copia o app para `~/.local/share/pi-code-harness` (configurável por `SYNC_DIR`), prepara a cópia para uso, registra o pacote no agent dir do Pi (`~/.pi/agent` por padrão, configurável por `SYNC_AGENT_DIR`) e instala/atualiza o [ai-memory](https://github.com/akitaonrails/ai-memory) pelo método oficial (`install.sh` se ausente, `ai-memory upgrade` se presente e `ai-memory setup --yes --agent pi` no agent dir alvo). Cada execução substitui os arquivos da cópia e a instalação anterior do próprio pacote, sem duplicar entradas e sem mexer em outros pacotes, skills, MCP ou configurações do Pi.
+- `make sync-local` não copia arquivos nem altera o ai-memory: desregistra a cópia e registra este repositório como pacote no Pi, para as alterações do clone valerem após `/reload` (ou nova sessão); `make deps` é executado antes pelo alvo.
 - Outros pacotes, skills, plugins e servidores MCP do seu Pi não são alterados nem substituídos. Para desinstalar, use `pi remove <caminho>` (`pi --agent-dir ~/.pi/agent list` mostra os caminhos registrados).
 
 ## Funções e como usar
@@ -121,6 +121,11 @@ pi -e "$PWD"
 - **O que é:** resumo customizado em 9 seções para compactação de conversa.
 - **Para que serve:** preservar intenção, conceitos, arquivos, erros, correções, mensagens do usuário, pendências, trabalho atual e próximo passo, mantendo constraints de segurança verbatim.
 - **Como usar:** automático quando o Pi compacta a sessão; inclui resumo anterior e prefixo de turno dividido. Se a chamada falhar ou vier vazia, cai automaticamente na compactação padrão do Pi.
+
+### Memória de longo prazo (`ai-memory`)
+- **O que é:** integração com o projeto oficial [akitaonrails/ai-memory](https://github.com/akitaonrails/ai-memory), instalada e atualizada pelo `make sync`.
+- **Para que serve:** memória de longo prazo entre sessões, projetos e agentes (wiki markdown versionada em git, captura de lifecycle, handoffs e busca via MCP), com extensão gerada para o Pi (`extensions/ai-memory-pi.ts`).
+- **Como usar:** rode `make sync` (que baixa o `install.sh` oficial se o binário não existir, executa `ai-memory upgrade` se já existir e aplica `ai-memory setup --yes --agent pi` apontando para o agent dir do Pi). Em `make sync-local`, o ai-memory não é alterado. Depois reinicie/reload o Pi para carregar a extensão e pergunte "o que você lembra sobre este projeto?" para confirmar. Configurações de LLM, serviço e dados seguem a documentação oficial do ai-memory.
 
 ## Atalhos
 

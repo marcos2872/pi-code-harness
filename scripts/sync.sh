@@ -10,6 +10,7 @@
 #   AGENT_DIR agent dir alvo (default: $HOME/.pi/agent)
 #   SYNC_DIR  pasta da cópia de produção (default: ${XDG_DATA_HOME:-$HOME/.local/share}/pi-code-harness)
 #   ROOT      raiz do repositório (default: inferida do script)
+#   AI_MEMORY_BIN  binário alternativo do ai-memory (default: PATH ou ~/.local/bin/ai-memory)
 set -euo pipefail
 
 MODE="${1:-copy}"
@@ -51,6 +52,7 @@ case "$SYNC_DIR/" in
 esac
 
 mkdir -p "$AGENT_DIR"
+AGENT_DIR="$(cd "$AGENT_DIR" && pwd -P)"
 
 remove_previous() {
   local source="$1" output status
@@ -70,6 +72,65 @@ remove_previous() {
   fi
   printf '%s\n' "$output" >&2
   return "$status"
+}
+
+sync_ai_memory() {
+  local ai_bin="${AI_MEMORY_BIN:-}"
+  local installed_now=0
+  local url="https://github.com/akitaonrails/ai-memory/releases/latest/download/install.sh"
+  local tmp
+
+  if [ -z "$ai_bin" ]; then
+    if command -v ai-memory >/dev/null 2>&1; then
+      ai_bin="$(command -v ai-memory)"
+    elif [ -x "$HOME/.local/bin/ai-memory" ]; then
+      ai_bin="$HOME/.local/bin/ai-memory"
+    fi
+  fi
+
+  if [ -z "$ai_bin" ] || [ ! -x "$ai_bin" ]; then
+    echo "→ ai-memory: baixando e instalando pelo install.sh oficial"
+    tmp="$(mktemp "${TMPDIR:-/tmp}/ai-memory-install.XXXXXX")"
+    if command -v curl >/dev/null 2>&1; then
+      if ! curl -fsSL "$url" -o "$tmp"; then
+        rm -f "$tmp"
+        die "falha ao baixar o install.sh oficial do ai-memory"
+      fi
+    elif command -v wget >/dev/null 2>&1; then
+      if ! wget -qO "$tmp" "$url"; then
+        rm -f "$tmp"
+        die "falha ao baixar o install.sh oficial do ai-memory"
+      fi
+    else
+      rm -f "$tmp"
+      die "curl ou wget é necessário para instalar o ai-memory"
+    fi
+    if ! sh "$tmp"; then
+      rm -f "$tmp"
+      die "install.sh oficial do ai-memory falhou"
+    fi
+    rm -f "$tmp"
+    installed_now=1
+    ai_bin="${AI_MEMORY_BIN_DIR:-$HOME/.local/bin}/ai-memory"
+    if [ ! -x "$ai_bin" ]; then
+      ai_bin="$(command -v ai-memory 2>/dev/null || true)"
+    fi
+    if [ -z "$ai_bin" ] || [ ! -x "$ai_bin" ]; then
+      die "ai-memory não encontrado após a instalação oficial (adicione ~/.local/bin ao PATH)"
+    fi
+  fi
+
+  if [ "$installed_now" = "1" ]; then
+    echo "→ ai-memory: instalado ($("$ai_bin" --version 2>/dev/null | head -n 1))"
+  else
+    echo "→ ai-memory: atualizando com o comando oficial 'ai-memory upgrade'"
+    if ! PI_CODING_AGENT_DIR="$AGENT_DIR" "$ai_bin" upgrade; then
+      echo "aviso: ai-memory upgrade não concluiu (instalação gerenciada por pacote ou sem rede); mantendo a versão instalada." >&2
+    fi
+  fi
+
+  echo "→ ai-memory: aplicando setup --yes --agent pi em $AGENT_DIR"
+  PI_CODING_AGENT_DIR="$AGENT_DIR" "$ai_bin" setup --yes --agent pi
 }
 
 if [ "$MODE" = "copy" ]; then
@@ -115,7 +176,8 @@ echo "→ registrando no Pi ($AGENT_DIR): $TARGET"
 "$PI_BIN" --agent-dir "$AGENT_DIR" install "$TARGET"
 
 if [ "$MODE" = "copy" ]; then
-  echo "sync ok: cópia $SYNC_DIR instalada em $AGENT_DIR (outros pacotes, skills e MCP preservados)"
+  sync_ai_memory
+  echo "sync ok: cópia $SYNC_DIR instalada em $AGENT_DIR; ai-memory instalado/atualizado e ligado ao Pi (outros pacotes, skills e MCP preservados)"
 else
   echo "sync-local ok: clone $ROOT_ABS instalado em $AGENT_DIR (outros pacotes, skills e MCP preservados)"
 fi

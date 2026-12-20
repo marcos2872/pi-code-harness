@@ -124,6 +124,16 @@ Port MIT de `amosblomqvist/pi-interactive-subagents` (ver `pi/subagents/LICENSE`
 - O diretório local ignorado `claude-code/` permanece no `.gitignore` como captura de referência de 327 MB (não versionado).
 - Não foram portados do `agents-config`: `prompt-snippets.ts`/`snippets/`, skills/prompts globais e extensões fora do escopo (`browser-use` etc. — o `browser/` é a extensão Chrome MV3 própria).
 
+## ai-memory (integração externa via `make sync`)
+
+O [akitaonrails/ai-memory](https://github.com/akitaonrails/ai-memory) não é vendorizado neste repositório; ele é instalado/atualizado pelo método oficial durante o `make sync`:
+
+- Binário ausente: baixa e executa `https://github.com/akitaonrails/ai-memory/releases/latest/download/install.sh` (instala em `~/.local/lib/ai-memory`, link em `~/.local/bin/ai-memory`, checksum verificado pelo próprio instalador).
+- Binário presente: executa `ai-memory upgrade` (com `PI_CODING_AGENT_DIR` apontando para o agent dir alvo); se a instalação for gerenciada por pacote ou não houver rede, avisa e mantém a versão instalada.
+- Sempre aplica `ai-memory setup --yes --agent pi` com `PI_CODING_AGENT_DIR="$AGENT_DIR"`: configura o serviço do usuário/data dir, hooks, MCP/agente Pi e skills oficiais, gerando `$AGENT_DIR/extensions/ai-memory-pi.ts`.
+- O `make sync-local` não altera o ai-memory; apenas troca o registro do pacote Pi para este clone.
+- Serviço e dados padrão do ai-memory (Linux): `~/.local/share/ai-memory`, unidade `~/.config/systemd/user/ai-memory.service`; o setup é idempotente e reaplicar `make sync` não duplica entradas. Detalhes oficiais: `ai-memory --help` e o repositório do projeto.
+
 ## Fontes e licenças
 
 - `ask-user-question.ts`, `web-fetch.ts`: port MIT de `amosblomqvist/pi-config` (comentários de origem no topo).
