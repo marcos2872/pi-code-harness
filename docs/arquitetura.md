@@ -34,7 +34,7 @@ pi (host Pi 1.10+)
 | `skills/` | 4 skills do pacote: `code-review`, `dataviz`, `simplify`, `verify`. |
 | `prompts/` | Templates de prompt: `plan.md`, `review.md`, `verify.md`. |
 | `tests/` | Testes unitários e de carregamento (`node --test`). |
-| `scripts/` | `smoke.sh` (testes + carregamento isolado), `benchmark.sh` (A/B em fixtures) e `sync.sh` (registro no Pi em modo cópia ou clone local; no modo cópia também instala/atualiza o ai-memory e o ponytail oficiais). |
+| `scripts/` | `smoke.sh` (testes + carregamento isolado), `benchmark.sh` (A/B em fixtures) e `sync.sh` (registro no Pi em modo cópia ou clone local; instala/atualiza também ai-memory, ponytail e pi-web-access oficiais). |
 | `docs/` | Esta documentação e `benchmark.md`. |
 | `Makefile` | Atalhos de dependências, agente isolado, testes, smoke, benchmark e build do browser. |
 | `.pi/plans/` | Planos históricos de implementação do harness e da integração das extensões. |
@@ -193,6 +193,6 @@ O opt-out por projeto fica fora da sessão em `.pi/action-guard.json` (ver [Conf
 ## Proveniência, exceções e limites
 
 - Prompts e comportamentos são adaptados de material de referência capturado localmente (diretório ignorado); não são cópia do binário nem de TUI de terceiros.
-- Extensões vendorizadas vieram do repositório local `agents-config`; `ask-user-question` e `web-fetch` são ports MIT de `amosblomqvist/pi-config`; `subagents` é port MIT de `amosblomqvist/pi-interactive-subagents` (`pi/subagents/LICENSE`); `browser/` é a extensão Chrome MV3 local.
+- Extensões vendorizadas vieram do repositório local `agents-config`; `ask-user-question` e `web-fetch` são ports MIT de `amosblomqvist/pi-config`; `subagents` é port MIT de `amosblomqvist/pi-interactive-subagents` (`pi/subagents/LICENSE`); `browser/` é a extensão Chrome MV3 local. O pacote externo `pi-web-access` (MIT, `web_search`/`fetch_content`/`source_check`) é instalado/atualizado pelo sync, não vendorizado.
 - Exceções funcionais que mantêm o nome `claude`: o backend opcional `cli: "claude"` no `pi/subagents` (`PI_CLAUDE_SENTINEL`, `claudeSessionId`, status source `"claude"`) e o arquivo `CLAUDE.md` reconhecido nativamente pelo Pi como contexto; o `.gitignore` mantém `claude-code/` para o diretório local de capturas (327 MB, não versionado).
 - O harness não é sandbox de segurança: `guard`/`action-guard`/plan mode são guardrails de conveniência; a proteção real exige usuário/container restrito.

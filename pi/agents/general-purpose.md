@@ -1,7 +1,7 @@
 ---
 name: general-purpose
 description: General-purpose coding agent for researching complex questions and implementing multi-step changes.
-tools: read, write, edit, bash, grep, find, ls, web_fetch
+tools: read, write, edit, bash, grep, find, ls, web_fetch, web_search
 subagent_agents: Explore, Plan
 system-prompt: append
 auto-exit: true

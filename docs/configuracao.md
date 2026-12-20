@@ -17,6 +17,7 @@ Resolvido por `--agent-dir`, `PI_CODING_AGENT_DIR` ou `~/.pi/agent`:
 | `<agent-dir>/agents/*.md` | Perfis globais de subagente (sobrescrevem os empacotados pelo nome). |
 | `<agent-dir>/extensions/ai-memory-pi.ts` | Extensão gerada pelo `ai-memory setup --agent pi` (instalada/atualizada pelo `make sync`/`make sync-local`). |
 | `<agent-dir>/git/github.com/DietrichGebert/ponytail` | Clone do pacote oficial do ponytail instalado/atualizado pelo `make sync`/`make sync-local` via `pi install`/`pi update`; a entrada npm legada (`npm:@dietrichgebert/ponytail`) é removida para evitar duplicação. |
+| `<agent-dir>/npm/node_modules/pi-web-access/dist` | Extensão do pacote `npm:pi-web-access` instalado/atualizado pelo `make sync`/`make sync-local`; fornece `web_search`, `fetch_content` e `source_check` (inclusive para subagentes via `getToolExtensionPath`). |
 
 ### Projeto (`.pi/` na raiz do projeto)
 
@@ -145,10 +146,10 @@ Arquivos de escopos posteriores sobrescrevem perfis com o mesmo `name`. O `cwd` 
 
 | Perfil | Tools | Notas |
 |---|---|---|
-| `Explore` | `read, grep, find, ls` | Read-only; rápido; `auto-exit: true`. |
-| `Plan` | `read, grep, find, ls` | Read-only; planos numerados; `auto-exit: true`. |
-| `general-purpose` | `read, write, edit, bash, grep, find, ls, web_fetch` | `subagent_agents: Explore, Plan`; pode delegar. |
-| `fork` | `read, write, edit, bash, grep, find, ls, web_fetch` | `session-mode: fork`; herda contexto; não delega. |
+| `Explore` | `read, grep, find, ls, web_search` | Read-only; rápido; `auto-exit: true`. |
+| `Plan` | `read, grep, find, ls, web_search` | Read-only; planos numerados; `auto-exit: true`. |
+| `general-purpose` | `read, write, edit, bash, grep, find, ls, web_fetch, web_search` | `subagent_agents: Explore, Plan`; pode delegar. |
+| `fork` | `read, write, edit, bash, grep, find, ls, web_fetch, web_search` | `session-mode: fork`; herda contexto; não delega. |
 
 Nenhum perfil empacotado fixa `model`/`thinking`; o modelo segue a precedência acima e o padrão do agent-dir/sessão.
 

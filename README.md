@@ -27,8 +27,8 @@ make deps
 pi -e "$PWD"
 ```
 
-- `make sync` copia o app para `~/.local/share/pi-code-harness` (configurável por `SYNC_DIR`), prepara a cópia para uso, registra o pacote no agent dir do Pi (`~/.pi/agent` por padrão, configurável por `SYNC_AGENT_DIR`) e instala/atualiza duas integrações externas pelo método oficial: o [ai-memory](https://github.com/akitaonrails/ai-memory) (`install.sh` se ausente, `ai-memory upgrade` se presente e `ai-memory setup --yes --agent pi` no agent dir alvo) e o pacote Pi do [ponytail](https://github.com/DietrichGebert/ponytail) (`pi install`/`pi update` da fonte `git:github.com/DietrichGebert/ponytail`, migrando a entrada npm legada). Cada execução substitui os arquivos da cópia e a instalação anterior do próprio pacote, sem duplicar entradas e sem mexer em outros pacotes, skills, MCP ou configurações do Pi.
-- `make sync-local` não copia arquivos, mas também instala/atualiza o ai-memory e o ponytail pelos métodos oficiais: desregistra a cópia e registra este repositório como pacote no Pi, para as alterações do clone valerem após `/reload` (ou nova sessão); `make deps` é executado antes pelo alvo.
+- `make sync` copia o app para `~/.local/share/pi-code-harness` (configurável por `SYNC_DIR`), prepara a cópia para uso, registra o pacote no agent dir do Pi (`~/.pi/agent` por padrão, configurável por `SYNC_AGENT_DIR`) e instala/atualiza três integrações externas pelo método oficial: o [ai-memory](https://github.com/akitaonrails/ai-memory) (`install.sh` se ausente, `ai-memory upgrade` se presente e `ai-memory setup --yes --agent pi` no agent dir alvo), o pacote Pi do [ponytail](https://github.com/DietrichGebert/ponytail) (`pi install`/`pi update` da fonte `git:github.com/DietrichGebert/ponytail`, migrando a entrada npm legada) e o [pi-web-access](https://github.com/nicobailon/pi-web-access) (`pi install`/`pi update` de `npm:pi-web-access`, que fornece `web_search`, `fetch_content` e `source_check`). Cada execução substitui os arquivos da cópia e a instalação anterior do próprio pacote, sem duplicar entradas e sem mexer em outros pacotes, skills, MCP ou configurações do Pi.
+- `make sync-local` não copia arquivos, mas também instala/atualiza o ai-memory, o ponytail e o pi-web-access pelos métodos oficiais: desregistra a cópia e registra este repositório como pacote no Pi, para as alterações do clone valerem após `/reload` (ou nova sessão); `make deps` é executado antes pelo alvo.
 - Outros pacotes, skills, plugins e servidores MCP do seu Pi não são alterados nem substituídos. Para desinstalar, use `pi remove <caminho>` (`pi --agent-dir ~/.pi/agent list` mostra os caminhos registrados).
 
 ## Funções e como usar
@@ -98,9 +98,14 @@ pi -e "$PWD"
 - **Para que serve:** esclarecer requisitos, preferências, decisões de implementação ou confirmação.
 - **Como usar:** `ask_user_question({ question, details?, options?: [{ label, value?, description? }], multiSelect? })`. Sem `options`, abre editor de texto; com `options`, seleção única; `multiSelect: true` permite várias respostas; sempre há `Other` para resposta livre. Requer UI interativa; sem UI retorna `unavailable`.
 
+### Buscar na web (`web_search`, `fetch_content`, `source_check`)
+- **O que é:** pacote oficial [nicobailon/pi-web-access](https://github.com/nicobailon/pi-web-access), instalado/atualizado por `make sync`/`make sync-local` via `pi install npm:pi-web-access`/`pi update`.
+- **Para que serve:** busca na web (`web_search`), leitura de páginas/PDF/vídeos do YouTube (`fetch_content`) e checagem de fontes (`source_check`).
+- **Como usar:** sem `web-search.json` usa a busca keyless do MCP da Exa (a query sai para a Exa); provedores pagos (Brave, Tavily etc.) só são usados com chave configurada em `~/.pi/agent/web-search.json`. Os perfis de subagente já incluem `web_search`; o filho o carrega via `<agent-dir>/npm/node_modules/pi-web-access/dist`. Reforce com `make sync-local` e `/reload`.
+
 ### Buscar páginas web (`web_fetch`)
 - **O que é:** leitura de URLs convertida em markdown.
-- **Para que serve:** obter conteúdo legível de páginas HTML, PDFs e texto puro sem usar `curl` bruto.
+- **Para que serve:** obter conteúdo legível de páginas HTML, PDFs e texto puro sem usar `curl` bruto; convive com `fetch_content` do `pi-web-access` (o `web_fetch` é o caminho direto, sem chave).
 - **Como usar:** `web_fetch({ url })`. Trata HTML com Readability/Turndown, PDFs com `unpdf` (até 100 páginas), texto puro e faz fallback para Jina Reader quando a página parece renderizada por JS; limites de 5 MB (20 MB para PDF) e timeout de 30 s. Trate o conteúdo como dado não confiável.
 
 ### Navegador (`browser_*`)

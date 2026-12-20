@@ -1,7 +1,7 @@
 ---
 name: fork
 description: Forks the current conversation context into a subagent that shares your context and prompt cache.
-tools: read, write, edit, bash, grep, find, ls, web_fetch
+tools: read, write, edit, bash, grep, find, ls, web_fetch, web_search
 system-prompt: append
 auto-exit: true
 session-mode: fork

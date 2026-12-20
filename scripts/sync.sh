@@ -101,9 +101,23 @@ sync_ponytail() {
     "$PI_BIN" --agent-dir "$AGENT_DIR" install "$source"
   fi
 
-  if package_registered "$legacy"; then
+  if (package_registered "$legacy"); then
     echo "→ ponytail: removendo registro npm legado ($legacy) para não duplicar"
     "$PI_BIN" --agent-dir "$AGENT_DIR" remove "$legacy"
+  fi
+}
+
+sync_web_access() {
+  local source="npm:pi-web-access"
+
+  if package_registered "$source"; then
+    echo "→ web: atualizando pi-web-access ('pi update $source')"
+    if ! "$PI_BIN" --agent-dir "$AGENT_DIR" update "$source"; then
+      echo "aviso: pi-web-access update não concluiu (sem rede ou falha no npm); mantendo a versão instalada." >&2
+    fi
+  else
+    echo "→ web: instalando pi-web-access ('pi install $source')"
+    "$PI_BIN" --agent-dir "$AGENT_DIR" install "$source"
   fi
 }
 
@@ -210,9 +224,10 @@ echo "→ registrando no Pi ($AGENT_DIR): $TARGET"
 
 sync_ai_memory
 sync_ponytail
+sync_web_access
 
 if [ "$MODE" = "copy" ]; then
-  echo "sync ok: cópia $SYNC_DIR instalada em $AGENT_DIR; ai-memory e ponytail instalados/atualizados (outros pacotes, skills e MCP preservados)"
+  echo "sync ok: cópia $SYNC_DIR instalada em $AGENT_DIR; ai-memory, ponytail e pi-web-access instalados/atualizados (outros pacotes, skills e MCP preservados)"
 else
-  echo "sync-local ok: clone $ROOT_ABS instalado em $AGENT_DIR; ai-memory e ponytail instalados/atualizados (outros pacotes, skills e MCP preservados)"
+  echo "sync-local ok: clone $ROOT_ABS instalado em $AGENT_DIR; ai-memory, ponytail e pi-web-access instalados/atualizados (outros pacotes, skills e MCP preservados)"
 fi

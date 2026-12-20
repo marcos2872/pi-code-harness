@@ -144,9 +144,18 @@ O [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) não é 
 - O `make sync-local` também instala/atualiza o ponytail; a diferença é que ele registra o clone do repositório como pacote Pi em vez da cópia. A instalação/atualização oficial requer `git` e, para atualizar, rede.
 - Evidência resumida: o benchmark do autor (Opus 5.5, Claude Code, 39 tarefas) mostra menos linhas/tokens/custo/tempo com testes e checagens de segurança equivalentes; benchmarks independentes citados pelo projeto indicam menor volume de código, mas possível corte de tratamento de entradas inválidas em parte das tarefas e maior custo de processo em tarefas longas de implementação forçada. Por isso o estilo deve ser combinado com revisão e testes.
 
+## pi-web-access (pacote Pi via `make sync`/`make sync-local`)
+
+O [nicobailon/pi-web-access](https://github.com/nicobailon/pi-web-access) não é vendorizado neste repositório; ele é instalado/atualizado como pacote Pi durante o `make sync` e o `make sync-local`:
+
+- O script usa `pi install npm:pi-web-access` quando o pacote não está registrado e `pi update npm:pi-web-access` quando já está; o Pi instala em `<agent-dir>/npm/node_modules/pi-web-access` e a extensão em `dist/`. Se o update falhar (sem rede ou falha no npm), emite aviso e mantém a versão instalada.
+- Fornece `web_search`, `fetch_content` e `source_check`. Sem `web-search.json`, a busca usa o MCP keyless da Exa (a query sai para a Exa); provedores pagos opcionais ficam em `~/.pi/agent/web-search.json`.
+- Os perfis de subagente incluem `web_search`; o filho sob `--no-extensions` carrega explicitamente `<agent-dir>/npm/node_modules/pi-web-access/dist` via `getToolExtensionPath` em `pi/subagents/index.ts` (extensão local em `<agent-dir>/extensions/web-search/index.ts` tem prioridade).
+- O `web_fetch` do pacote continua disponível como fetch direto (Readability/Turndown/PDF/Jina) e convive com o `fetch_content` do `pi-web-access`.
+
 ## Fontes e licenças
 
 - `ask-user-question.ts`, `web-fetch.ts`: port MIT de `amosblomqvist/pi-config` (comentários de origem no topo).
 - `pi/subagents/`: port MIT de `amosblomqvist/pi-interactive-subagents`; licença em `pi/subagents/LICENSE`.
 - `guard`/`quota`/`browser`/`subagents` e demais arquivos vieram do repositório local `agents-config`; a nomenclatura do projeto foi padronizada em `pi-code` e a superfície voltada ao modelo está em inglês/padrão pi-code.
-- Limites: o harness não é um sandbox de segurança; o `browser/` depende de extensão Chrome carregada manualmente; `web_fetch`/`quota` dependem de rede; o backend `claude` do subagents é opcional e externo.
+- Limites: o harness não é um sandbox de segurança; o `browser/` depende de extensão Chrome carregada manualmente; `web_fetch`/`web_search`/`quota` dependem de rede; o backend `claude` do subagents é opcional e externo.
