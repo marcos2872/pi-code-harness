@@ -127,9 +127,9 @@ export function installPlanMode(pi: ExtensionAPI): void {
         reason: `Plan mode is active: ${event.toolName} is disabled until the user approves the plan.`,
       };
     }
-    if (event.toolName === "agent") {
-      const subtype = (event.input as { subagent_type?: unknown }).subagent_type;
-      if (typeof subtype !== "string" || !READ_ONLY_AGENTS.has(subtype)) {
+    if (event.toolName === "subagent") {
+      const subagent = (event.input as { agent?: unknown }).agent;
+      if (typeof subagent !== "string" || !READ_ONLY_AGENTS.has(subagent)) {
         return {
           block: true,
           reason: "Plan mode is active: only read-only agents (Explore, Plan) are allowed.",

@@ -2,7 +2,7 @@ ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 PI ?= pi
 GLOBAL_AGENT_DIR ?= $(HOME)/.pi/agent
 ISO_AGENT_DIR ?= $(ROOT)/.pi/pi-isolated
-HARNESS_EXT ?= $(ROOT)/src/index.ts
+DEPS_STAMP := node_modules/.package-lock.json
 PI_FLAGS ?= --no-approve
 PI_ARGS ?=
 COPY_AUTH ?= 1
@@ -12,7 +12,7 @@ PROVIDER ?=
 MODEL ?=
 THINKING ?=
 
-.PHONY: iso auth-refresh pi run models test smoke benchmark clean-iso
+.PHONY: iso auth-refresh pi run models test smoke benchmark clean-iso deps browser-build
 
 iso:
 	@mkdir -p "$(ISO_AGENT_DIR)"
@@ -36,23 +36,31 @@ auth-refresh:
 		echo "auth atualizado em $(ISO_AGENT_DIR)/auth.json"; \
 	else echo "sem $(GLOBAL_AGENT_DIR)/auth.json"; fi
 
-# Roda o Pi isolado com o harness deste repo.
+deps: $(DEPS_STAMP)
+
+$(DEPS_STAMP): package.json package-lock.json
+	npm install --omit=dev --no-audit --no-fund
+
+browser-build:
+	cd browser && npm install --no-audit --no-fund && npm run build
+
+# Roda o Pi isolado com o pacote completo (harness + extensões vendorizadas).
 # Ex.: make pi
 #      make pi PI_ARGS='-p "responda ok"'
 #      make pi PI_FLAGS=''        # permite arquivos locais do projeto (.pi/, AGENTS.md)
-pi run: iso
-	$(PI) --agent-dir "$(ISO_AGENT_DIR)" $(PI_FLAGS) -e "$(HARNESS_EXT)" $(PI_ARGS)
+pi run: iso deps
+	$(PI) --agent-dir "$(ISO_AGENT_DIR)" $(PI_FLAGS) -e "$(ROOT)" $(PI_ARGS)
 
-models: iso
-	$(PI) --agent-dir "$(ISO_AGENT_DIR)" $(PI_FLAGS) -e "$(HARNESS_EXT)" --list-models $(PI_ARGS)
+models: iso deps
+	$(PI) --agent-dir "$(ISO_AGENT_DIR)" $(PI_FLAGS) -e "$(ROOT)" --list-models $(PI_ARGS)
 
-test:
-	node --test tests/*.test.ts
+test: deps
+	node --test tests/*.test.ts pi/lib/*.test.ts pi/subagents/*.test.ts
 
-smoke:
+smoke: deps
 	bash scripts/smoke.sh
 
-benchmark:
+benchmark: deps
 	bash scripts/benchmark.sh
 
 clean-iso:

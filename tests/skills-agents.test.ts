@@ -4,8 +4,6 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installSkills, resolveSkillContent } from "../src/skills.ts";
-import { AGENT_PROFILES, buildAgentArgs, getAgentProfile, modelSpec, truncateAgentOutput } from "../src/agents-core.ts";
-import { installAgents } from "../src/agents.ts";
 import { installBackgroundBash, runBackgroundCommand } from "../src/background-bash.ts";
 import { installDeferredTools } from "../src/deferred.ts";
 
@@ -47,53 +45,6 @@ test("skill tool resolves SKILL.md by name and appends args", async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test("agent profiles and CLI args adapt to Pi", () => {
-  const explore = getAgentProfile("Explore");
-  assert.deepEqual(explore.tools, ["read", "grep", "find", "ls"]);
-  assert.ok(AGENT_PROFILES["general-purpose"].tools.includes("edit"));
-  assert.throws(() => getAgentProfile("missing"), /Unknown subagent_type/);
-
-  const args = buildAgentArgs({
-    profile: getAgentProfile("Explore"),
-    prompt: "find auth",
-    model: "opencode-go/deepseek-v4.1-flash",
-    extensionEntry: "/pkg/src/index.ts",
-  });
-  const joined = args.join(" ");
-  assert.ok(args.includes("--print"));
-  assert.ok(args.includes("--no-session"));
-  assert.ok(joined.includes("--tools read,grep,find,ls"));
-  assert.ok(joined.includes("--append-system-prompt"));
-  assert.ok(joined.includes("--model opencode-go/deepseek-v4.1-flash"));
-  assert.equal(args.at(-1), "find auth");
-
-  const forkArgs = buildAgentArgs({
-    profile: getAgentProfile("fork"),
-    prompt: "continue",
-    sessionFile: "/tmp/session.jsonl",
-  });
-  assert.deepEqual(forkArgs.slice(0, 4), ["--print", "--fork", "/tmp/session.jsonl", "--tools"]);
-  assert.throws(
-    () => buildAgentArgs({ profile: getAgentProfile("fork"), prompt: "continue" }),
-    /requires an active session file/,
-  );
-  assert.equal(modelSpec({ provider: "opencode-go", id: "deepseek-v4.1-flash" }), "opencode-go/deepseek-v4.1-flash");
-  assert.equal(modelSpec(undefined), undefined);
-  assert.equal(truncateAgentOutput("abcdef", 3), "abc\n\n[Output truncated at 3 characters; 3 more chars omitted]");
-});
-
-test("installAgents registers the agent tool and rejects unknown profile", async () => {
-  const f = fakePi();
-  installAgents(f.pi);
-  const tool = f.tools.get("agent");
-  assert.ok(tool);
-  assert.equal(tool.exposure, undefined); // direct
-  await assert.rejects(
-    () => tool.execute("1", { description: "x", prompt: "y", subagent_type: "bogus" }, undefined, undefined, {}),
-    /Unknown subagent_type/,
-  );
 });
 
 test("runBackgroundCommand runs a command and captures output", async () => {

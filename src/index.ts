@@ -1,6 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { installActionGuard } from "./action-guard.ts";
-import { installAgents } from "./agents.ts";
 import { installBackgroundBash } from "./background-bash.ts";
 import { installCompaction } from "./compaction.ts";
 import { installDeferredTools } from "./deferred.ts";
@@ -18,7 +17,6 @@ export default function claudeHarness(pi: ExtensionAPI) {
   installTasks(pi);
   installPlanMode(pi);
   installSkills(pi);
-  installAgents(pi);
   installBackgroundBash(pi);
   installDeferredTools(pi);
   installCompaction(pi);

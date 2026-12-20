@@ -8,9 +8,15 @@
     "pi-package"
   ],
   "scripts": {
-    "test": "node --test tests/*.test.ts",
+    "test": "node --test tests/*.test.ts pi/lib/*.test.ts pi/subagents/*.test.ts",
     "smoke": "bash scripts/smoke.sh",
     "benchmark": "bash scripts/benchmark.sh"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.5.0",
+    "linkedom": "^0.16.0",
+    "turndown": "^7.2.0",
+    "unpdf": "^1.4.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
@@ -19,7 +25,13 @@
   },
   "pi": {
     "extensions": [
-      "./src/index.ts"
+      "./pi/extensions/guard.ts",
+      "./src/index.ts",
+      "./pi/extensions/ask-user-question.ts",
+      "./pi/extensions/quota.ts",
+      "./pi/extensions/browser-relay.ts",
+      "./pi/extensions/web-fetch.ts",
+      "./pi/subagents/index.ts"
     ],
     "skills": [
       "./skills"

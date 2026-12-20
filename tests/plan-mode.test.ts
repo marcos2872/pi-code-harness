@@ -101,20 +101,30 @@ test("plan mode blocks non-read-only agents and unsafe bash_background commands"
   await f.tools.get("enter_plan_mode").execute("1", {}, undefined, undefined, c);
 
   const blockedAgent = await f.handlers.tool_call[0](
-    { toolName: "agent", input: { description: "x", prompt: "y", subagent_type: "general-purpose" } },
+    { toolName: "subagent", input: { agent: "general-purpose", task: "x" } },
     c,
   );
   assert.equal(blockedAgent.block, true);
+  const forkAgent = await f.handlers.tool_call[0](
+    { toolName: "subagent", input: { agent: "fork", task: "x" } },
+    c,
+  );
+  assert.equal(forkAgent.block, true);
   const defaultAgent = await f.handlers.tool_call[0](
-    { toolName: "agent", input: { description: "x", prompt: "y" } },
+    { toolName: "subagent", input: { task: "x" } },
     c,
   );
   assert.equal(defaultAgent.block, true);
   const explore = await f.handlers.tool_call[0](
-    { toolName: "agent", input: { description: "x", prompt: "y", subagent_type: "Explore" } },
+    { toolName: "subagent", input: { agent: "Explore", task: "x" } },
     c,
   );
   assert.equal(explore, undefined);
+  const plan = await f.handlers.tool_call[0](
+    { toolName: "subagent", input: { agent: "Plan", task: "x" } },
+    c,
+  );
+  assert.equal(plan, undefined);
 
   const bgSafe = await f.handlers.tool_call[0](
     { toolName: "bash_background", input: { command: "ls -la" } },

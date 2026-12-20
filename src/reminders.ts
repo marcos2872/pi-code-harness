@@ -112,7 +112,7 @@ export function buildSessionReminders(input: SessionReminderInput): string[] {
 
   if (agents.length > 0) {
     blocks.push(
-      `<system-reminder>\nAvailable agent types for the agent tool:\n${agents
+      `<system-reminder>\nAvailable agent types for the subagent tool:\n${agents
         .map((a) => `- ${a.name}: ${a.description}`)
         .join("\n")}\n</system-reminder>`,
     );
@@ -152,7 +152,7 @@ export function installReminders(pi: ExtensionAPI): void {
         ? DEFERRED_TOOL_NAMES.filter((name) => names.has(name))
         : []
       : undefined;
-    const agents = names ? (names.has("agent") ? AGENT_TYPE_SUMMARIES : []) : undefined;
+    const agents = names ? (names.has("subagent") ? AGENT_TYPE_SUMMARIES : []) : undefined;
     cachedContext = buildSessionReminders({
       cwd: ctx.cwd,
       date: new Date().toISOString().slice(0, 10),

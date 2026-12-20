@@ -9,16 +9,33 @@ import { spawnSync } from "node:child_process";
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 test("package manifest references existing resources", () => {
-  for (const rel of ["src/index.ts", "skills", "prompts", "resources/prompts/claude-system.md"]) {
+  for (const rel of [
+    "src/index.ts",
+    "skills",
+    "prompts",
+    "resources/prompts/claude-system.md",
+    "pi/extensions/ask-user-question.ts",
+    "pi/extensions/browser-relay.ts",
+    "pi/extensions/guard.ts",
+    "pi/extensions/quota.ts",
+    "pi/extensions/web-fetch.ts",
+    "pi/subagents/index.ts",
+    "pi/subagents/subagent-done.ts",
+    "pi/agents/Explore.md",
+    "pi/agents/Plan.md",
+    "pi/agents/general-purpose.md",
+    "pi/agents/fork.md",
+    "browser/package.json",
+  ]) {
     assert.ok(existsSync(join(root, rel)), `missing ${rel}`);
   }
 });
 
-test("pi loads the harness extension in an isolated agent dir", () => {
+test("pi loads the harness package in an isolated agent dir", () => {
   const agent = mkdtempSync(join(tmpdir(), "pi-claude-load-"));
   try {
     const pi = process.env.PI_BIN || "pi";
-    const res = spawnSync(pi, ["--agent-dir", agent, "-e", join(root, "src/index.ts"), "--help"], {
+    const res = spawnSync(pi, ["--agent-dir", agent, "-e", root, "--help"], {
       encoding: "utf8",
       timeout: 30_000,
     });

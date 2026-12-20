@@ -1,6 +1,7 @@
 export interface ActionClassification {
   action: "allow" | "confirm";
   reason?: string;
+  snippet?: string;
 }
 
 const GIT_GLOBAL_OPTS = String.raw`(?:\s+(?:-[A-Za-z](?:\s+\S+)?|--[A-Za-z0-9-]+(?:=\S+)?))*`;
@@ -23,9 +24,35 @@ const RISKY_RULES: { label: string; pattern: RegExp }[] = [
 
 export function classifyAction(command: string): ActionClassification {
   for (const rule of RISKY_RULES) {
-    if (rule.pattern.test(command)) {
-      return { action: "confirm", reason: rule.label };
+    const match = rule.pattern.exec(command);
+    if (match) {
+      return { action: "confirm", reason: rule.label, snippet: commandSegment(command, match.index, match.index + match[0].length) };
     }
   }
   return { action: "allow" };
+}
+
+const MAX_SNIPPET = 220;
+
+function clip(text: string, max = MAX_SNIPPET): string {
+  const clean = text.trim().replace(/\s+/g, " ");
+  return clean.length > max ? `${clean.slice(0, max - 3)}...` : clean;
+}
+
+function commandSegment(command: string, start: number, end: number): string {
+  let left = 0;
+  let right = command.length;
+  for (let i = start - 1; i >= 0; i--) {
+    if (command[i] === ";" || command[i] === "\n") {
+      left = i + 1;
+      break;
+    }
+  }
+  for (let i = end; i < command.length; i++) {
+    if (command[i] === ";" || command[i] === "\n") {
+      right = i;
+      break;
+    }
+  }
+  return clip(command.slice(left, right)) || clip(command.slice(start, end));
 }

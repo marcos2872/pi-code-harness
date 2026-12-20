@@ -115,3 +115,29 @@ test("installReminders only lists deferred tools and agents that are registered"
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("installReminders lists unified subagent profiles when the subagent tool is registered", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-claude-rem-subagent-"));
+  try {
+    const handlers: Record<string, Function[]> = {};
+    const fakePi: any = {
+      on: (name: string, fn: Function) => {
+        (handlers[name] ??= []).push(fn);
+        return () => {};
+      },
+      getAllTools: () => [{ name: "read" }, { name: "subagent" }, { name: "subagents_list" }],
+    };
+    installReminders(fakePi);
+    const ctx: any = { cwd: dir, model: { name: "m", id: "m1", provider: "p" } };
+    await handlers.session_start[0]({}, ctx);
+    const event: any = { systemPromptOptions: { sections: {} } };
+    await handlers.before_agent_start[0](event, ctx);
+    const text = event.systemPromptOptions.sections.claude_context;
+    assert.match(text, /Available agent types for the subagent tool/);
+    for (const name of ["Explore", "Plan", "general-purpose", "fork"]) {
+      assert.ok(text.includes(`- ${name}:`), `missing profile ${name}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

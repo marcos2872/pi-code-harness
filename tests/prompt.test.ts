@@ -37,9 +37,28 @@ test("prompt adapts Claude tool names to Pi tool names", () => {
   for (const claudeName of ["Bash(", "TodoWrite", "WebFetch", "EnterPlanMode", "TaskUpdate("]) {
     assert.ok(!prompt.includes(claudeName), `unadapted claude name: ${claudeName}`);
   }
-  for (const piName of ["bash", "edit", "write", "read", "task_update", "skill", "agent"]) {
+  for (const piName of ["bash", "edit", "write", "read", "task_update", "skill", "subagent", "subagent_message", "subagents_list", "ask_question", "ask_user_question", "web_fetch", "browser_tabs_context"]) {
     assert.ok(prompt.includes(piName), `missing pi tool name: ${piName}`);
   }
+  assert.ok(!prompt.includes("### agent\n"), "legacy agent manual should be gone");
+});
+
+test("prompt includes Claude Code manuals for integrated tools", () => {
+  const prompt = buildClaudePrompt();
+  for (const manual of [
+    "### subagent\n",
+    "### subagent_message\n",
+    "### subagents_list\n",
+    "### ask_question\n",
+    "### ask_user_question\n",
+    "### web_fetch\n",
+    "### browser tools (when available)\n",
+  ]) {
+    assert.ok(prompt.includes(manual), `missing manual: ${manual.trim()}`);
+  }
+  assert.match(prompt, /## Tool manuals/);
+  assert.ok(!prompt.includes("subagent_type"));
+  assert.ok(!prompt.includes("run_in_background"));
 });
 
 test("toolsFromSystemPromptOptions hides tools and preserves snippets", () => {
