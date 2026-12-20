@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { FileStateTracker } from "./file-state-core.ts";
 
-const STATE_ENTRY = "claude-harness.file-state";
+const STATE_ENTRY = "pi-code.file-state";
 
 function inputPath(input: unknown): string | null {
   if (!input || typeof input !== "object") return null;

@@ -2,7 +2,11 @@ ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 PI ?= pi
 GLOBAL_AGENT_DIR ?= $(HOME)/.pi/agent
 ISO_AGENT_DIR ?= $(ROOT)/.pi/pi-isolated
-HARNESS_EXT ?= $(ROOT)/src/index.ts
+XDG_DATA_HOME ?= $(HOME)/.local/share
+SYNC_DIR ?= $(XDG_DATA_HOME)/pi-code-harness
+SYNC_AGENT_DIR ?= $(GLOBAL_AGENT_DIR)
+DEPS_STAMP := node_modules/.package-lock.json
+BROWSER_DEPS_STAMP := browser/node_modules/.package-lock.json
 PI_FLAGS ?= --no-approve
 PI_ARGS ?=
 COPY_AUTH ?= 1
@@ -12,7 +16,7 @@ PROVIDER ?=
 MODEL ?=
 THINKING ?=
 
-.PHONY: iso auth-refresh pi run models test smoke benchmark clean-iso
+.PHONY: iso auth-refresh pi run models test coverage smoke benchmark clean-iso deps browser-build browser-deps sync sync-local
 
 iso:
 	@mkdir -p "$(ISO_AGENT_DIR)"
@@ -36,24 +40,46 @@ auth-refresh:
 		echo "auth atualizado em $(ISO_AGENT_DIR)/auth.json"; \
 	else echo "sem $(GLOBAL_AGENT_DIR)/auth.json"; fi
 
-# Roda o Pi isolado com o harness deste repo.
+deps: $(DEPS_STAMP)
+
+$(DEPS_STAMP): package.json package-lock.json
+	npm install --omit=dev --no-audit --no-fund
+
+browser-deps: $(BROWSER_DEPS_STAMP)
+
+$(BROWSER_DEPS_STAMP): browser/package.json browser/package-lock.json
+	cd browser && npm install --no-audit --no-fund
+
+browser-build:
+	cd browser && npm install --no-audit --no-fund && npm run build
+
+# Roda o Pi isolado com o pacote completo (harness + extensões vendorizadas).
 # Ex.: make pi
 #      make pi PI_ARGS='-p "responda ok"'
 #      make pi PI_FLAGS=''        # permite arquivos locais do projeto (.pi/, AGENTS.md)
-pi run: iso
-	$(PI) --agent-dir "$(ISO_AGENT_DIR)" $(PI_FLAGS) -e "$(HARNESS_EXT)" $(PI_ARGS)
+pi run: iso deps
+	$(PI) --agent-dir "$(ISO_AGENT_DIR)" $(PI_FLAGS) -e "$(ROOT)" $(PI_ARGS)
 
-models: iso
-	$(PI) --agent-dir "$(ISO_AGENT_DIR)" $(PI_FLAGS) -e "$(HARNESS_EXT)" --list-models $(PI_ARGS)
+models: iso deps
+	$(PI) --agent-dir "$(ISO_AGENT_DIR)" $(PI_FLAGS) -e "$(ROOT)" --list-models $(PI_ARGS)
 
-test:
-	node --test tests/*.test.ts
+test: deps browser-deps
+	npm test
 
-smoke:
+coverage: deps browser-deps
+	npm run test:coverage
+
+smoke: deps
 	bash scripts/smoke.sh
 
-benchmark:
+benchmark: deps
 	bash scripts/benchmark.sh
+
+sync:
+	PI="$(PI)" ROOT="$(ROOT)" AGENT_DIR="$(SYNC_AGENT_DIR)" SYNC_DIR="$(SYNC_DIR)" bash scripts/sync.sh copy
+
+sync-local: deps
+	PI="$(PI)" ROOT="$(ROOT)" AGENT_DIR="$(SYNC_AGENT_DIR)" SYNC_DIR="$(SYNC_DIR)" bash scripts/sync.sh local
 
 clean-iso:
 	rm -rf "$(ISO_AGENT_DIR)"

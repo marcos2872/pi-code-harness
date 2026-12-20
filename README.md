@@ -1,41 +1,156 @@
-# pi-claude-harness
+# pi-code-harness
 
-Harness estilo Claude Code para o Pi 1.10.0: system prompt operacional, lembretes dinâmicos, read-before-edit, guardrails de ações, tasks, plan mode, skills, agentes/subagentes, background bash, deferred tools e compactação em 9 seções.
+Harness para o Pi 1.10.0 que adiciona um contrato de trabalho completo ao agente: prompt com manuais de ferramentas, lembretes de sessão, proteção de arquivos e comandos, tarefas, modo de planejamento, skills, templates, subagentes, execução em background, compactação de sessão e ferramentas de pergunta, web, navegador e cotas.
 
-## Uso
+## Documentação
+
+- [Arquitetura](docs/arquitetura.md) — como o projeto é organizado e como as peças se conectam.
+- [Ferramentas e comandos](docs/ferramentas.md) — referência completa de parâmetros, comandos, flags e atalhos.
+- [Configuração](docs/configuracao.md) — arquivos, diretórios, schemas e variáveis de ambiente.
+- [Browser e integrações](docs/extensoes.md) — detalhes técnicos de browser, relay, subagentes e integrações.
+- [Desenvolvimento](docs/desenvolvimento.md) — instalação, Makefile, testes, smoke, benchmark e build do browser.
+- [Benchmark](docs/benchmark.md) — resultados e limitações do benchmark A/B.
+
+## Instalação e sincronização
+
+Requisitos: Pi 1.10+ no `PATH` e Node.js 22+.
 
 ```bash
-# rodar com o harness em um projeto qualquer
-pi -e /home/marcos/Projetos/pi-claude/src/index.ts
+# instala no Pi uma cópia do app em ~/.local/share/pi-code-harness
+make sync
 
-# ou instalar como pacote no seu agent dir
-pi install /home/marcos/Projetos/pi-claude
+# modo desenvolvimento: usa este clone diretamente no Pi
+make sync-local
+
+# alternativa pontual, sem instalar
+make deps
+pi -e "$PWD"
 ```
 
-Testes/smoke:
+- `make sync` copia o app para `~/.local/share/pi-code-harness` (configurável por `SYNC_DIR`), prepara a cópia para uso, registra o pacote no agent dir do Pi (`~/.pi/agent` por padrão, configurável por `SYNC_AGENT_DIR`) e instala/atualiza o [ai-memory](https://github.com/akitaonrails/ai-memory) pelo método oficial (`install.sh` se ausente, `ai-memory upgrade` se presente e `ai-memory setup --yes --agent pi` no agent dir alvo). Cada execução substitui os arquivos da cópia e a instalação anterior do próprio pacote, sem duplicar entradas e sem mexer em outros pacotes, skills, MCP ou configurações do Pi.
+- `make sync-local` não copia arquivos nem altera o ai-memory: desregistra a cópia e registra este repositório como pacote no Pi, para as alterações do clone valerem após `/reload` (ou nova sessão); `make deps` é executado antes pelo alvo.
+- Outros pacotes, skills, plugins e servidores MCP do seu Pi não são alterados nem substituídos. Para desinstalar, use `pi remove <caminho>` (`pi --agent-dir ~/.pi/agent list` mostra os caminhos registrados).
 
-```bash
-cd /home/marcos/Projetos/pi-claude
-node --test tests/*.test.ts
-bash scripts/smoke.sh
-```
+## Funções e como usar
 
-## Recursos
+### Prompt do sistema e lembretes
+- **O que é:** prompt operacional completo (`resources/prompts/pi-code-system.md`) com seções de identidade, cuidado com ações, uso de ferramentas, manuais, estilo e contexto, além de lembretes dinâmicos injetados na sessão.
+- **Para que serve:** dar ao modelo um contrato claro de comportamento, contexto do projeto e regras de uso das ferramentas.
+- **Como usar:** funciona automaticamente ao carregar o pacote. Coloque regras do projeto em `.pi/rules/*.md`; elas entram no prompt com o caminho relativo e prevalecem sobre o comportamento padrão quando houver conflito. O lembrete também inclui diretório atual, status Git, data, modelo, atribuição de commits/PRs, perfis de subagente e ferramentas deferred disponíveis.
 
-- **Prompt/contrato** (`resources/prompts/claude-system.md` + `src/prompt.ts`): identidade, segurança, tarefas, ações com cuidado, manuais das tools nativas (`read`/`bash`/`edit`/`write`/`grep`/`find`/`ls`), comunicação e contexto.
-- **Lembretes** (`src/reminders.ts`): ambiente, git status/commits, data, atribuição, modelo, tools deferred, agentes e `.claude/rules/*.md` (atualizados a cada turno, listando só tools/agentes registrados); recursos `.claude/skills` e `.claude/commands` via `resources_discover`.
-- **Estado de arquivos** (`src/file-state.ts`): bloqueia `edit` sem `read`, detecta arquivo modificado depois da leitura (hash SHA-256) e persiste o estado em entries `claude-harness.file-state`.
-- **Guardrails** (`src/action-guard.ts`): confirma via UI (ou bloqueia sem UI) comandos destrutivos/externos (git push/reset, rm recursivo/forçado, chmod/chown recursivo, publish, curl|sh, DROP etc.) em `bash`, `powershell` e `bash_background`; o `guard` global continua valendo.
-- **Tasks** (`src/tasks.ts`): tools deferred `task_create/task_update/task_get/task_list` + `/tasks`, persistidas em `claude-harness.tasks`.
-- **Plan mode** (`src/plan-mode.ts`): tools deferred `enter_plan_mode`/`exit_plan_mode`, `/plan`, modo read-only (sem edit/write; bash/bash_background allowlist estrita; apenas agentes `Explore`/`Plan`) e aprovação via UI (ou `--claude-plan-auto-approve` em automação); restaura tools ao sair e ao navegar em `session_tree`.
-- **Skills/agentes** (`src/skills.ts`, `src/agents.ts`): tool `skill` lê o `SKILL.md` descoberto; tool `agent` com perfis `Explore`, `Plan`, `general-purpose` e `fork` (via `--fork` quando há sessão; sem sessão falha explicitamente), herda modelo/thinking da sessão, foreground/background e notificação.
-- **Background bash** (`src/background-bash.ts`): tool deferred `bash_background` com timeout, saída truncada e notificação `<task-notification>`.
-- **Deferred tools** (`src/deferred.ts`): ativa `grep`/`find`/`ls` e `tool_search` do Pi; tools secundárias são descobertas por `tool_search`.
-- **Compactação** (`src/compaction.ts`): substitui a compactação padrão por um resumo em 9 seções preservando constraints de segurança, resumo anterior, prefixo de turno dividido e instruções de `/compact`; em erro/abort cai na compactação padrão do Pi.
-- **Skills/prompts adaptados** em `skills/` e `prompts/` (`code-review`, `simplify`, `verify`, `dataviz`, `plan`, `review`, `verify`).
+### Leitura antes de editar
+- **O que é:** controle de estado dos arquivos lidos na sessão (hash SHA-256).
+- **Para que serve:** evitar edições às cegas ou em arquivos que mudaram depois da leitura.
+- **Como usar:** leia o arquivo com `read` antes de usar `edit`/`write`; `write` em arquivo novo é permitido, sobrescrita exige leitura atual. O estado é mantido por sessão (incluindo `/reload` e troca de branch).
 
-## Proveniência e limites
+### Guardrails e confirmações
+- **O que é:** duas camadas de proteção para comandos e caminhos perigosos: `guard` (bloqueios rígidos) e `action-guard` (confirmação com opt-out).
+- **Para que serve:** evitar ações destrutivas acidentais, como apagar a raiz, forçar push, resetar alterações, ler `.env`/`.ssh`, publicar pacotes ou rodar scripts remotos.
+- **Como usar:**
+  - O `guard` bloqueia automaticamente casos rígidos em `bash`/`powershell` e `read`/`write`/`edit`. Use `/guard` para alternar ou `/guard on|off` para fixar na sessão; `--guard-disabled` inicia desligado.
+  - O `action-guard` pergunta em `bash`, `powershell` e `bash_background` antes de ações de risco com 4 opções: `Sim, executar agora`, `Não`, `Sim, e não perguntar mais nesta sessão` e `Sim, e não perguntar mais neste projeto`.
+  - A opção de sessão vale até o fim da sessão (sobrevive a `/reload`). A opção de projeto grava `.pi/action-guard.json` com `{"skipConfirmation":true}`; para voltar a perguntar, apague o arquivo ou mude para `false`. Sem UI interativa, ações de risco são bloqueadas salvo opt-out prévio.
+  - O opt-out do `action-guard` não desliga os bloqueios rígidos do `guard`.
 
-- Prompts e comportamentos foram adaptados das capturas e docs extraídos do Claude Code 2.1.353 em `claude-code/analysis/`, traduzidos para os nomes/ferramentas do Pi (não é uma cópia do binário nem do TUI).
-- Nomes das tools nativas permanecem em minúsculo (`read`, `bash`, ...); funcionalidades específicas do produto Claude Code (update-config, keybindings, Claude in Chrome, Workflows cloud) ficam fora.
-- Recursos que dependem de pacotes globais do seu Pi (`web_fetch`, `ask_user_question`, `guard`, subagents) continuam sendo carregados pelo Pi quando instalados; o harness não os substitui.
+### Tasks
+- **O que é:** lista de tarefas persistida nos entries da sessão.
+- **Para que serve:** planejar e acompanhar trabalho de múltiplos passos.
+- **Como usar:** chame `task_create` (subject, description?, activeForm?), `task_update` (id, status? `pending`/`in_progress`/`completed`/`cancelled`, subject?, description?, activeForm?), `task_get` (id) e `task_list`. São ferramentas deferred: carregue o schema com `tool_search` na primeira chamada. `/tasks` mostra o quadro textual na sessão.
+
+### Plan mode
+- **O que é:** modo de exploração e planejamento somente leitura.
+- **Para que serve:** investigar e desenhar um plano antes de editar, com aprovação explícita para sair.
+- **Como usar:** `/plan` alterna o modo; `/plan on` e `/plan off` fixam. Também há `enter_plan_mode` e `exit_plan_mode({ plan })` (deferred). Enquanto ativo, `edit`/`write` ficam indisponíveis, shell só roda comandos de leitura/inspeção da allowlist e `subagent` só aceita `Explore`/`Plan`. Ao sair, o plano é apresentado para aprovação na UI; sem UI, use `--pi-code-plan-auto-approve` (senão a saída é negada).
+
+### Skills
+- **O que é:** carregamento de fluxos de trabalho empacotados como `SKILL.md`.
+- **Para que serve:** reutilizar instruções de processo sob demanda sem carregar tudo no prompt.
+- **Como usar:** chame `skill({ skill: "<nome>", args?: "..." })` com o nome exato; o conteúdo do `SKILL.md` é devolvido junto com o diretório-base e os argumentos. Skills do pacote: `code-review`, `dataviz`, `simplify` e `verify`. Para skills de projeto, crie `.pi/skills/<nome>/SKILL.md`.
+
+### Templates de prompt
+- **O que é:** atalhos de prompt em markdown para comandos slash do Pi.
+- **Para que serve:** disparar instruções recorrentes com argumentos.
+- **Como usar:** templates do pacote: `/review [foco]` e `/verify [escopo]`; também há `prompts/plan.md`, mas o comando `/plan` é a extensão de plan mode (o comando tem precedência). Adicione seus templates em `.pi/prompts/*.md` usando frontmatter `description`/`argument-hint` e substituições como `$1`, `$@` e `${1:-padrão}`.
+
+### Subagentes
+- **O que é:** sistema de subagentes em processos `pi --print` isolados, com perfis prontos e comunicação por mensagens.
+- **Para que serve:** delegar buscas, planos ou implementações a contextos separados e continuar trabalhando em paralelo.
+- **Como usar:**
+  - Perfis empacotados: `Explore` (busca read-only), `Plan` (arquitetura read-only), `general-purpose` (codificação completa; pode delegar para `Explore`/`Plan`) e `fork` (herda o contexto da conversa; não delega).
+  - `subagent({ agent, task, name?, model?, cwd? })` dispara em background e retorna imediatamente; o resultado chega como mensagem steer. Não faça polling.
+  - `subagent_message({ name, message })` faz steer no filho rodando ou retoma a sessão concluída; `subagents_list({})` lista perfis disponíveis.
+  - `/subagent <agent> [task]` pede ao modelo um spawn; `/subagents` abre o seletor interativo de modelo por perfil e salva em `.pi/subagents.json` (projeto) ou `<agent-dir>/subagents.json` (global). Precedência: parâmetro `model` > local > global > frontmatter > padrão.
+  - O filho pode usar `ask_question({ question })` para perguntar ao orquestrador e esperar resposta; o orquestrador responde com `subagent_message`.
+  - Perfis de projeto ficam em `.pi/agents/*.md` (sobrescrevem globais e empacotados pelo nome). No filho, `Ctrl+Alt+O` alterna o widget de identidade/ferramentas.
+
+### Background bash
+- **O que é:** execução de comandos de shell em background.
+- **Para que serve:** builds, testes, servidores e tarefas longas sem bloquear o turno.
+- **Como usar:** `bash_background({ command, timeout?, description? })` (timeout em segundos, default 600, máximo 7200). Retorna um id imediatamente e entrega uma notificação `<task-notification>` quando termina, com status, código de saída e saída truncada. Não use polling/sleep.
+
+### Deferred tools e `tool_search`
+- **O que é:** ferramentas secundárias ficam com `exposure: "deferred"` e só carregam o schema sob demanda.
+- **Para que serve:** economizar contexto do modelo.
+- **Como usar:** `task_create`, `task_update`, `task_get`, `task_list`, `enter_plan_mode`, `exit_plan_mode` e `bash_background` são deferred — chame `tool_search` com o nome ou palavras-chave antes de usá-las. `grep`, `find`, `ls` e `tool_search` ficam ativos no harness.
+
+### Perguntar ao usuário (`ask_user_question`)
+- **O que é:** pergunta única ao usuário com pausa até a resposta.
+- **Para que serve:** esclarecer requisitos, preferências, decisões de implementação ou confirmação.
+- **Como usar:** `ask_user_question({ question, details?, options?: [{ label, value?, description? }], multiSelect? })`. Sem `options`, abre editor de texto; com `options`, seleção única; `multiSelect: true` permite várias respostas; sempre há `Other` para resposta livre. Requer UI interativa; sem UI retorna `unavailable`.
+
+### Buscar páginas web (`web_fetch`)
+- **O que é:** leitura de URLs convertida em markdown.
+- **Para que serve:** obter conteúdo legível de páginas HTML, PDFs e texto puro sem usar `curl` bruto.
+- **Como usar:** `web_fetch({ url })`. Trata HTML com Readability/Turndown, PDFs com `unpdf` (até 100 páginas), texto puro e faz fallback para Jina Reader quando a página parece renderizada por JS; limites de 5 MB (20 MB para PDF) e timeout de 30 s. Trate o conteúdo como dado não confiável.
+
+### Navegador (`browser_*`)
+- **O que é:** controle de um Chrome real via extensão MV3 `browser-use` e relay local.
+- **Para que serve:** abrir e manipular abas, ler páginas por árvore de acessibilidade, preencher formulários, clicar/digitar, tirar screenshots, ler console/rede, redimensionar e gravar GIFs.
+- **Como usar:**
+  1. `make browser-build` gera `browser/dist`.
+  2. No Chrome, abra `chrome://extensions`, ative o modo desenvolvedor, clique em **Carregar sem compactação** e escolha `browser/dist`.
+  3. O relay sobe em `127.0.0.1` nas portas `8809`–`8812` (ou `PI_BROWSER_RELAY_PORT`).
+  4. Use `browser_tabs_context` para ver as abas, `browser_navigate`/`browser_tabs_create` para abrir URLs, `browser_read_page`/`browser_get_page_text` para ler, `browser_computer`/`browser_form_input` para interagir e `browser_batch` para ações independentes. Lista completa, parâmetros e variáveis `PI_BROWSER_*` em [Browser e integrações](docs/extensoes.md#browser-relay-e-browser).
+
+### Cotas (`/cota`)
+- **O que é:** acompanhamento das cotas do GitHub Copilot e OpenCode Go.
+- **Para que serve:** ver uso/limites sem sair da sessão.
+- **Como usar:** `/cota` consulta e mostra o resumo no rodapé e no painel; `/cota <filtro>` filtra (ex.: `go`, `copilot`); `/cota fechar` fecha o painel. Em headless, imprime as linhas no terminal. Com UI, atualiza a cada 10 minutos; em headless não consulta a rede no startup.
+
+### Compactação de sessão
+- **O que é:** resumo customizado em 9 seções para compactação de conversa.
+- **Para que serve:** preservar intenção, conceitos, arquivos, erros, correções, mensagens do usuário, pendências, trabalho atual e próximo passo, mantendo constraints de segurança verbatim.
+- **Como usar:** automático quando o Pi compacta a sessão; inclui resumo anterior e prefixo de turno dividido. Se a chamada falhar ou vier vazia, cai automaticamente na compactação padrão do Pi.
+
+### Memória de longo prazo (`ai-memory`)
+- **O que é:** integração com o projeto oficial [akitaonrails/ai-memory](https://github.com/akitaonrails/ai-memory), instalada e atualizada pelo `make sync`.
+- **Para que serve:** memória de longo prazo entre sessões, projetos e agentes (wiki markdown versionada em git, captura de lifecycle, handoffs e busca via MCP), com extensão gerada para o Pi (`extensions/ai-memory-pi.ts`).
+- **Como usar:** rode `make sync` (que baixa o `install.sh` oficial se o binário não existir, executa `ai-memory upgrade` se já existir e aplica `ai-memory setup --yes --agent pi` apontando para o agent dir do Pi). Em `make sync-local`, o ai-memory não é alterado. Depois reinicie/reload o Pi para carregar a extensão e pergunte "o que você lembra sobre este projeto?" para confirmar. Configurações de LLM, serviço e dados seguem a documentação oficial do ai-memory.
+
+## Atalhos
+
+| Atalho | Escopo | Ação |
+|---|---|---|
+| `Ctrl+Alt+O` | Filho de subagente | Alterna expandir/colapsar o widget de identidade/ferramentas. |
+| `Ctrl+O` | Pi (nativo) | Expandir/colapsar saída de tools. |
+| `Ctrl+L` | Pi (nativo) | Abrir seletor de modelos. |
+| `Ctrl+P` / `Shift+Ctrl+P` | Pi (nativo) | Próximo/anterior modelo. |
+| `Shift+Tab` | Pi (nativo) | Ciclar nível de thinking. |
+| `Ctrl+T` | Pi (nativo) | Colapsar/expandir blocos de thinking. |
+| `Escape` | Pi (nativo) | Cancelar/abortar execução. |
+
+## Configuração
+
+| Caminho | Para quê |
+|---|---|
+| `.pi/rules/**/*.md` | Regras de projeto injetadas no prompt. |
+| `.pi/skills/<nome>/SKILL.md` | Skills de projeto. |
+| `.pi/prompts/*.md` | Templates de prompt do projeto. |
+| `.pi/agents/*.md` | Perfis de subagente do projeto. |
+| `.pi/subagents.json` / `<agent-dir>/subagents.json` | Modelo por perfil (projeto/global). |
+| `.pi/action-guard.json` | Opt-out de confirmações do `action-guard` no projeto. |
+| `config.json` na raiz do pacote | Opcional: `{"status":{"enabled":false}}` desliga o widget de status de subagentes. |
+| `PI_BROWSER_*` | Porta, ID da extensão, hello/segredo e debug do relay do browser. |
+| `PI_CODING_AGENT_DIR` | Agent dir do Pi e do subagentes. |
+
+Schemas, precedências e todas as variáveis em [Configuração](docs/configuracao.md). Desenvolvimento, testes e benchmark em [Desenvolvimento](docs/desenvolvimento.md).

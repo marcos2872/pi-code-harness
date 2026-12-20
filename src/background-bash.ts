@@ -130,7 +130,7 @@ export function installBackgroundBash(pi: ExtensionAPI): void {
       void done.then((result) => {
         if (typeof pi.sendMessage !== "function") return;
         pi.sendMessage(
-          { customType: "claude-harness.bash-background", content: formatNotification(result), display: true },
+          { customType: "pi-code.bash-background", content: formatNotification(result), display: true },
           { triggerTurn: true, deliverAs: "followUp" },
         );
       });

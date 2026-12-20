@@ -12,7 +12,7 @@ test("normalizeToolPath strips @ and resolves relative to cwd", () => {
 });
 
 test("read-before-edit, staleness and new file writes", () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-fs-"));
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-fs-"));
   try {
     const file = join(dir, "a.txt");
     writeFileSync(file, "hello");
@@ -34,7 +34,7 @@ test("read-before-edit, staleness and new file writes", () => {
 });
 
 test("snapshot and restore preserve file state", () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-fs2-"));
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-fs2-"));
   try {
     const file = join(dir, "a.txt");
     writeFileSync(file, "v1");
@@ -50,7 +50,7 @@ test("snapshot and restore preserve file state", () => {
 });
 
 test("installFileState blocks unread edit and allows after read result", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-fs3-"));
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-fs3-"));
   try {
     writeFileSync(join(dir, "a.txt"), "x");
     const handlers: Record<string, Function[]> = {};

@@ -1,16 +1,24 @@
 {
-  "name": "pi-claude-harness",
+  "name": "pi-code-harness",
   "version": "0.1.0",
   "private": true,
-  "description": "Harness estilo Claude Code para Pi: prompts, lembretes, tools, agentes, skills e compactação.",
+  "description": "Harness pi-code para Pi: prompts, lembretes, tools, subagentes, skills e compactação.",
   "type": "module",
   "keywords": [
     "pi-package"
   ],
   "scripts": {
-    "test": "node --test tests/*.test.ts",
+    "pretest:coverage": "node -e \"require('node:fs').mkdirSync('coverage', { recursive: true })\"",
+    "test": "node --import ./browser/tests/register.mjs --experimental-transform-types --test tests/*.test.ts pi/lib/*.test.ts pi/subagents/*.test.ts browser/tests/*.test.ts",
+    "test:coverage": "node --import ./browser/tests/register.mjs --experimental-transform-types --test --test-concurrency=1 --experimental-test-coverage --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=coverage/lcov.info --test-coverage-include='src/**/*.ts' --test-coverage-include='pi/**/*.ts' --test-coverage-include='browser/src/**/*.ts' --test-coverage-exclude='**/*.test.ts' --test-coverage-exclude='browser/tests/**' --test-coverage-lines=80 tests/*.test.ts pi/lib/*.test.ts pi/subagents/*.test.ts browser/tests/*.test.ts && node scripts/check-coverage.mjs coverage/lcov.info",
     "smoke": "bash scripts/smoke.sh",
     "benchmark": "bash scripts/benchmark.sh"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.5.0",
+    "linkedom": "^0.16.0",
+    "turndown": "^7.2.0",
+    "unpdf": "^1.4.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
@@ -19,7 +27,13 @@
   },
   "pi": {
     "extensions": [
-      "./src/index.ts"
+      "./pi/extensions/guard.ts",
+      "./src/index.ts",
+      "./pi/extensions/ask-user-question.ts",
+      "./pi/extensions/quota.ts",
+      "./pi/extensions/browser-relay.ts",
+      "./pi/extensions/web-fetch.ts",
+      "./pi/subagents/index.ts"
     ],
     "skills": [
       "./skills"

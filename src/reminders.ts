@@ -57,7 +57,7 @@ export function readGitSummary(cwd: string): GitSummary | null {
 }
 
 export function discoverRuleFiles(cwd: string): { path: string; content: string }[] {
-  const root = resolve(cwd, ".claude", "rules");
+  const root = resolve(cwd, ".pi", "rules");
   if (!existsSync(root)) return [];
   const out: { path: string; content: string }[] = [];
   const walk = (dir: string) => {
@@ -112,7 +112,7 @@ export function buildSessionReminders(input: SessionReminderInput): string[] {
 
   if (agents.length > 0) {
     blocks.push(
-      `<system-reminder>\nAvailable agent types for the agent tool:\n${agents
+      `<system-reminder>\nAvailable agent types for the subagent tool:\n${agents
         .map((a) => `- ${a.name}: ${a.description}`)
         .join("\n")}\n</system-reminder>`,
     );
@@ -120,7 +120,7 @@ export function buildSessionReminders(input: SessionReminderInput): string[] {
 
   if (input.rules && input.rules.length > 0) {
     blocks.push(
-      `<system-reminder>\n# Project rules (.claude/rules)\nBe sure to follow these project instructions; they override default behavior when they conflict.\n\n${input.rules
+      `<system-reminder>\n# Project rules (.pi/rules)\nBe sure to follow these project instructions; they override default behavior when they conflict.\n\n${input.rules
         .map((r) => `## ${r.path}\n${r.content.trim()}`)
         .join("\n\n")}\n</system-reminder>`,
     );
@@ -152,7 +152,7 @@ export function installReminders(pi: ExtensionAPI): void {
         ? DEFERRED_TOOL_NAMES.filter((name) => names.has(name))
         : []
       : undefined;
-    const agents = names ? (names.has("agent") ? AGENT_TYPE_SUMMARIES : []) : undefined;
+    const agents = names ? (names.has("subagent") ? AGENT_TYPE_SUMMARIES : []) : undefined;
     cachedContext = buildSessionReminders({
       cwd: ctx.cwd,
       date: new Date().toISOString().slice(0, 10),
@@ -171,15 +171,15 @@ export function installReminders(pi: ExtensionAPI): void {
   pi.on("resources_discover", async (_event, ctx) => {
     const skills: string[] = [];
     const prompts: string[] = [];
-    const skillsDir = join(ctx.cwd, ".claude", "skills");
-    const commandsDir = join(ctx.cwd, ".claude", "commands");
+    const skillsDir = join(ctx.cwd, ".pi", "skills");
+    const promptsDir = join(ctx.cwd, ".pi", "prompts");
     if (existsSync(skillsDir)) skills.push(skillsDir);
-    if (existsSync(commandsDir)) prompts.push(commandsDir);
+    if (existsSync(promptsDir)) prompts.push(promptsDir);
     return { skillPaths: skills, promptPaths: prompts };
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
     refresh(ctx);
-    event.systemPromptOptions.sections.claude_context = cachedContext;
+    event.systemPromptOptions.sections.pi_code_context = cachedContext;
   });
 }

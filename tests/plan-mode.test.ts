@@ -87,7 +87,7 @@ test("plan mode denies exit without UI unless auto-approve flag is set", async (
   assert.match(denied.content[0].text, /requires an interactive UI/);
   assert.deepEqual(f.getActive(), ["read", "bash", "grep"]);
 
-  f.setFlags({ "claude-plan-auto-approve": true });
+  f.setFlags({ "pi-code-plan-auto-approve": true });
   const approved = await f.tools.get("exit_plan_mode").execute("3", { plan: "1. X" }, undefined, undefined, c);
   assert.match(approved.content[0].text, /approved/i);
   assert.ok(f.getActive().includes("edit"));
@@ -101,20 +101,30 @@ test("plan mode blocks non-read-only agents and unsafe bash_background commands"
   await f.tools.get("enter_plan_mode").execute("1", {}, undefined, undefined, c);
 
   const blockedAgent = await f.handlers.tool_call[0](
-    { toolName: "agent", input: { description: "x", prompt: "y", subagent_type: "general-purpose" } },
+    { toolName: "subagent", input: { agent: "general-purpose", task: "x" } },
     c,
   );
   assert.equal(blockedAgent.block, true);
+  const forkAgent = await f.handlers.tool_call[0](
+    { toolName: "subagent", input: { agent: "fork", task: "x" } },
+    c,
+  );
+  assert.equal(forkAgent.block, true);
   const defaultAgent = await f.handlers.tool_call[0](
-    { toolName: "agent", input: { description: "x", prompt: "y" } },
+    { toolName: "subagent", input: { task: "x" } },
     c,
   );
   assert.equal(defaultAgent.block, true);
   const explore = await f.handlers.tool_call[0](
-    { toolName: "agent", input: { description: "x", prompt: "y", subagent_type: "Explore" } },
+    { toolName: "subagent", input: { agent: "Explore", task: "x" } },
     c,
   );
   assert.equal(explore, undefined);
+  const plan = await f.handlers.tool_call[0](
+    { toolName: "subagent", input: { agent: "Plan", task: "x" } },
+    c,
+  );
+  assert.equal(plan, undefined);
 
   const bgSafe = await f.handlers.tool_call[0](
     { toolName: "bash_background", input: { command: "ls -la" } },
@@ -135,7 +145,7 @@ test("plan mode restores edit/write when session_tree moves to a disabled branch
   const enabledBranch: any[] = [
     {
       type: "custom",
-      customType: "claude-harness.plan-mode",
+      customType: "pi-code.plan-mode",
       data: { enabled: true, plan: "", toolsBefore: ["read", "bash", "edit", "write", "grep"] },
     },
   ];
@@ -149,7 +159,7 @@ test("plan mode restores edit/write when session_tree moves to a disabled branch
     getBranch: () => [
       {
         type: "custom",
-        customType: "claude-harness.plan-mode",
+        customType: "pi-code.plan-mode",
         data: { enabled: false },
       },
     ],

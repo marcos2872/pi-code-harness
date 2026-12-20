@@ -89,11 +89,11 @@ PROMPT_C="Inspect the repository and fix parsePort/validateConfig so port values
 
 OUT="$WORK/results.md"
 {
-  echo "# Benchmark harness Pi vs Claude Code-style"
+  echo "# Benchmark Pi padrão vs pi-code (harness)"
   echo
   echo "- Data: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "- Modelo: opencode-go/deepseek-v4.1-flash"
-  echo "- Agent dir isolado, sem pacotes globais; harness = \`pi -e $ROOT/src/index.ts\`"
+  echo "- Agent dir isolado, sem pacotes globais; harness = \`pi -e $ROOT\` (pacote completo: harness + extensões vendorizadas)"
   echo
   echo "| Tarefa | Config | Testes depois | Exit | Tempo (s) | Diff |"
   echo "|---|---|---|---:|---:|---|"
@@ -109,7 +109,7 @@ run_case() {
   set +e
   (
     cd "$dir" && timeout 300 pi --agent-dir "$AGENT" --no-session \
-      ${harness:+-e "$ROOT/src/index.ts"} \
+      ${harness:+-e "$ROOT"} \
       -p "$prompt" >"$dir/pi.log" 2>&1
   )
   exit_code=$?

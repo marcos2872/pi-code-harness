@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { TaskStore, TASK_STATUSES, formatTask } from "./tasks-core.ts";
 
-const TASKS_ENTRY = "claude-harness.tasks";
+const TASKS_ENTRY = "pi-code.tasks";
 
 const TaskCreateParams = Type.Object({
   subject: Type.String({ description: "Short imperative title for the task" }),
