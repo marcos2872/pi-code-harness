@@ -1,0 +1,59 @@
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+PI ?= pi
+GLOBAL_AGENT_DIR ?= $(HOME)/.pi/agent
+ISO_AGENT_DIR ?= $(ROOT)/.pi/pi-isolated
+HARNESS_EXT ?= $(ROOT)/src/index.ts
+PI_FLAGS ?= --no-approve
+PI_ARGS ?=
+COPY_AUTH ?= 1
+
+# Opcional: sobrescrever o provider/modelo lido do settings global.
+PROVIDER ?=
+MODEL ?=
+THINKING ?=
+
+.PHONY: iso auth-refresh pi run models test smoke benchmark clean-iso
+
+iso:
+	@mkdir -p "$(ISO_AGENT_DIR)"
+	@chmod 700 "$(ISO_AGENT_DIR)"
+	@for f in models-store.json models.json; do \
+		if [ -f "$(GLOBAL_AGENT_DIR)/$$f" ]; then \
+			cp -f "$(GLOBAL_AGENT_DIR)/$$f" "$(ISO_AGENT_DIR)/$$f"; \
+		fi; \
+	done
+	@if [ "$(COPY_AUTH)" = "1" ] && [ ! -f "$(ISO_AGENT_DIR)/auth.json" ] && [ -f "$(GLOBAL_AGENT_DIR)/auth.json" ]; then \
+		cp "$(GLOBAL_AGENT_DIR)/auth.json" "$(ISO_AGENT_DIR)/auth.json"; \
+		chmod 600 "$(ISO_AGENT_DIR)/auth.json"; \
+	fi
+	@PROVIDER="$(PROVIDER)" MODEL="$(MODEL)" THINKING="$(THINKING)" node -e 'const fs=require("fs");const src=process.argv[1],dst=process.argv[2];const keys=["defaultProvider","defaultModel","defaultThinkingLevel","enabledModels"];const out={};try{const s=JSON.parse(fs.readFileSync(src,"utf8"));for(const k of keys)if(s[k]!==undefined)out[k]=s[k];}catch{}if(process.env.PROVIDER)out.defaultProvider=process.env.PROVIDER;if(process.env.MODEL)out.defaultModel=process.env.MODEL;if(process.env.THINKING)out.defaultThinkingLevel=process.env.THINKING;fs.writeFileSync(dst,JSON.stringify(out,null,2)+"\n");' "$(GLOBAL_AGENT_DIR)/settings.json" "$(ISO_AGENT_DIR)/settings.json"
+	@echo "iso: $(ISO_AGENT_DIR) (só catálogo de modelos + settings mínimo; sem packages/extensões globais)"
+
+auth-refresh:
+	@if [ -f "$(GLOBAL_AGENT_DIR)/auth.json" ]; then \
+		cp -f "$(GLOBAL_AGENT_DIR)/auth.json" "$(ISO_AGENT_DIR)/auth.json"; \
+		chmod 600 "$(ISO_AGENT_DIR)/auth.json"; \
+		echo "auth atualizado em $(ISO_AGENT_DIR)/auth.json"; \
+	else echo "sem $(GLOBAL_AGENT_DIR)/auth.json"; fi
+
+# Roda o Pi isolado com o harness deste repo.
+# Ex.: make pi
+#      make pi PI_ARGS='-p "responda ok"'
+#      make pi PI_FLAGS=''        # permite arquivos locais do projeto (.pi/, AGENTS.md)
+pi run: iso
+	$(PI) --agent-dir "$(ISO_AGENT_DIR)" $(PI_FLAGS) -e "$(HARNESS_EXT)" $(PI_ARGS)
+
+models: iso
+	$(PI) --agent-dir "$(ISO_AGENT_DIR)" $(PI_FLAGS) -e "$(HARNESS_EXT)" --list-models $(PI_ARGS)
+
+test:
+	node --test tests/*.test.ts
+
+smoke:
+	bash scripts/smoke.sh
+
+benchmark:
+	bash scripts/benchmark.sh
+
+clean-iso:
+	rm -rf "$(ISO_AGENT_DIR)"
