@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { createCollapsibleMessage } from "../pi/lib/collapsible-message.ts";
 
 export interface BackgroundResult {
   id: string;
@@ -113,6 +114,25 @@ ${body}
 </task-notification>`;
 }
 
+interface NotificationFields {
+  status: string;
+  exitCode: string;
+  command: string;
+  output: string;
+}
+
+function parseNotification(content: string): NotificationFields {
+  const field = (tag: string) =>
+    content.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1] ?? "";
+  const output = content.match(/<output>\n?([\s\S]*?)\n?<\/output>\s*<\/task-notification>/)?.[1] ?? "";
+  return {
+    status: field("status"),
+    exitCode: field("exit-code"),
+    command: field("command"),
+    output,
+  };
+}
+
 export function installBackgroundBash(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "bash_background",
@@ -144,5 +164,33 @@ export function installBackgroundBash(pi: ExtensionAPI): void {
         details: { id, command: params.command },
       };
     },
+  });
+
+  if (typeof pi.registerMessageRenderer !== "function") return;
+  pi.registerMessageRenderer("pi-code.bash-background", (message, options, theme) => {
+    const content = typeof message.content === "string"
+      ? message.content
+      : message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
+    const data = parseNotification(content);
+    const failed = data.status !== "completed" || (data.exitCode !== "" && data.exitCode !== "0");
+    const bgFn = failed
+      ? (text: string) => theme.bg("toolErrorBg", text)
+      : (text: string) => theme.bg("toolSuccessBg", text);
+    const icon = failed ? theme.fg("error", "✗") : theme.fg("success", "✓");
+    const statusLabel = data.status || "completed";
+    const exitTag = data.exitCode ? ` · exit ${data.exitCode}` : "";
+    const header = `${icon} ${theme.fg("toolTitle", theme.bold("background"))} ${theme.fg("dim", `— ${statusLabel}${exitTag}`)}`;
+    const commandLine = data.command ? theme.fg("dim", `$ ${data.command.split("\n")[0]}`) : "";
+
+    return createCollapsibleMessage({
+      theme,
+      bg: bgFn,
+      header,
+      collapsedExtra: commandLine ? [commandLine] : [],
+      body: data.output || "(no output)",
+      expanded: options.expanded,
+      outputPad: options.outputPad,
+      keyHint: options.keyHint,
+    });
   });
 }

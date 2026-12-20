@@ -997,8 +997,8 @@ test("renderCall and renderResult cover all UI branches", () => {
 	assert.match(expanded.text, /short body/);
 	assert.match(expanded.text, /dim/);
 
-	// renderResult expanded long preview truncates at 500 chars and defaults missing details.
-	const longBody = "y".repeat(700);
+	// renderResult expanded long preview keeps head and tail and defaults missing details.
+	const longBody = "a".repeat(500) + "m".repeat(200) + "z".repeat(500);
 	const expandedLong = tool.renderResult(
 		{
 			content: [{ type: "text", text: longBody }],
@@ -1010,6 +1010,9 @@ test("renderCall and renderResult cover all UI branches", () => {
 	);
 	assert.match(expandedLong.text, /Untitled/);
 	assert.match(expandedLong.text, /\(0 chars\)/);
-	assert.ok(expandedLong.text.includes(`${"y".repeat(500)}...`));
-	assert.ok(!expandedLong.text.includes("y".repeat(501)));
+	assert.ok(expandedLong.text.includes("a".repeat(500)));
+	assert.ok(expandedLong.text.includes("z".repeat(500)));
+	assert.ok(expandedLong.text.includes("…"));
+	assert.ok(!expandedLong.text.includes("m".repeat(200)));
+
 });

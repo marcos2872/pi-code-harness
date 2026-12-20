@@ -902,23 +902,26 @@ test("subagents_list execute e renderers das tools", async () => {
   const listRenderer = tools.get("subagents_list");
   const empty = listRenderer.renderResult({ details: { agents: [] } }, {}, theme);
   assert.match(empty.render(80).join("\n"), /No subagent definitions found/);
-  const populated = listRenderer.renderResult(
-    {
-      details: {
-        agents: [
-          {
-            name: "Explore",
-            source: "project",
-            description: "desc",
-            model: "anthropic/claude-3",
-          },
-          { name: "Plan", source: "global" },
-        ],
-      },
+  const listInput = {
+    details: {
+      agents: [
+        {
+          name: "Explore",
+          source: "project",
+          description: "desc",
+          model: "anthropic/claude-3",
+        },
+        { name: "Plan", source: "global" },
+      ],
     },
-    {},
-    theme,
-  );
+  };
+  const populatedCollapsed = listRenderer
+    .renderResult(listInput, { expanded: false }, theme)
+    .render(80)
+    .join("\n");
+  assert.match(populatedCollapsed, /2 definitions/);
+  assert.doesNotMatch(populatedCollapsed, /Explore/);
+  const populated = listRenderer.renderResult(listInput, { expanded: true }, theme);
   const renderedList = populated.render(80).join("\n");
   assert.match(renderedList, /Explore/);
   assert.match(renderedList, /\(project\)/);
@@ -1186,8 +1189,19 @@ test("subagent launch Pi: sucesso, widget, status refresh e renderers", async ()
     theme,
   );
   const collapsed = success.render(80).join("\n");
-  assert.match(collapsed, /more lines/);
   assert.match(collapsed, /to expand/);
+  assert.doesNotMatch(collapsed, /Resumo linha 1/);
+
+  assert.deepEqual(
+    success.handleMouse({ type: "click", button: "left", x: 0, y: 0, width: 80, height: 10 }),
+    { handled: true },
+  );
+  const clickedOpen = success.render(80).join("\n");
+  assert.match(clickedOpen, /Resumo linha 1/);
+  assert.match(clickedOpen, /linha 7/);
+  assert.match(clickedOpen, /to collapse/);
+  success.handleMouse({ type: "click", button: "left", x: 0, y: 0, width: 80, height: 10 });
+  assert.doesNotMatch(success.render(80).join("\n"), /Resumo linha 1/);
 
   const expanded = renderer(
     {
@@ -1211,7 +1225,7 @@ test("subagent launch Pi: sucesso, widget, status refresh e renderers", async ()
       content: `Sub-agent "worker" completed (2s).\n\nSó resumo`,
       details: { name: "worker", exitCode: 0, elapsed: 2 },
     },
-    { expanded: false },
+    { expanded: true },
     theme,
   ).render(80).join("\n");
   assert.match(successNoStats, /Só resumo/);
@@ -1496,8 +1510,14 @@ test("renderers de subagent_status e subagent_question", () => {
   );
   const statusOut = statusComp.render(60).join("\n");
   assert.match(statusOut, /Subagent status/);
-  assert.match(statusOut, /\+2 more running/);
   assert.match(statusOut, /to expand/);
+  assert.doesNotMatch(statusOut, /linha 1/);
+  statusComp.handleMouse({ type: "click", button: "left", x: 0, y: 0, width: 60, height: 10 });
+  const statusClicked = statusComp.render(60).join("\n");
+  assert.match(statusClicked, /linha 1/);
+  assert.match(statusClicked, /linha 2/);
+  assert.match(statusClicked, /\+2 more running/);
+  assert.match(statusClicked, /to collapse/);
   const statusExpanded = statusRenderer(
     { details: { lines: ["linha"], overflow: 0 } },
     { expanded: true },
@@ -1508,7 +1528,7 @@ test("renderers de subagent_status e subagent_question", () => {
 
   const qRenderer = renderers.get("subagent_question");
   assert.equal(qRenderer({ details: undefined }, {}, theme), undefined);
-  const qCollapsed = qRenderer(
+  const qComp = qRenderer(
     {
       content: "ignored",
       details: {
@@ -1519,11 +1539,17 @@ test("renderers de subagent_status e subagent_question", () => {
     },
     { expanded: false },
     theme,
-  ).render(60).join("\n");
+  );
+  const qCollapsed = qComp.render(60).join("\n");
   assert.match(qCollapsed, /worker/);
   assert.match(qCollapsed, /\(Explore\)/);
   assert.match(qCollapsed, /primeira pergunta/);
+  assert.doesNotMatch(qCollapsed, /segunda linha/);
   assert.match(qCollapsed, /to expand/);
+  qComp.handleMouse({ type: "click", button: "left", x: 0, y: 0, width: 60, height: 10 });
+  const qClicked = qComp.render(60).join("\n");
+  assert.match(qClicked, /segunda linha/);
+  assert.match(qClicked, /Reply:/);
   const qExpanded = qRenderer(
     { details: { question: "pergunta completa" } },
     { expanded: true },
