@@ -36,13 +36,27 @@ const registry = new ToolRegistry([
 ])
 
 const toolAborts = new Map<string, { sessionID: string; controller: AbortController }>()
+const sessionQueues = new Map<string, Promise<void>>()
 let relayState: RelayState = { connected: false, url: RELAY_URL }
 
 const permissions = new Permissions()
 
+function enqueueSession(sessionID: string, task: () => Promise<void>): Promise<void> {
+  const previous = sessionQueues.get(sessionID) ?? Promise.resolve()
+  const next = previous.then(task, task).catch(() => undefined)
+  sessionQueues.set(sessionID, next)
+  void next.then(() => {
+    if (sessionQueues.get(sessionID) === next) sessionQueues.delete(sessionID)
+  })
+  return next
+}
+
 const relay = new RelayClient({
   onTool: (request) => {
-    void executeRelayTool(request)
+    const sessionID = request.sessionID || "pi"
+    const controller = new AbortController()
+    toolAborts.set(request.id, { sessionID, controller })
+    void enqueueSession(sessionID, () => executeRelayTool(request, sessionID, controller))
   },
   onCancel: (id) => {
     toolAborts.get(id)?.controller.abort()
@@ -54,11 +68,9 @@ const relay = new RelayClient({
 
 async function executeRelayTool(
   request: Extract<RelayInbound, { type: "tool_request" }>,
+  sessionID: string,
+  controller: AbortController,
 ): Promise<void> {
-  const sessionID = request.sessionID || "pi"
-  const controller = new AbortController()
-  toolAborts.set(request.id, { sessionID, controller })
-
   const context: ToolContext = {
     sessionID,
     signal: controller.signal,
@@ -75,7 +87,10 @@ async function executeRelayTool(
     ask: async (input) => (await permissions.check(input, sessionID)).allowed,
   }
 
+  let statusTab: number | null = null
+  let statusLabel = ""
   try {
+    if (controller.signal.aborted) throw new Error("Execution interrupted by the user.")
     relay.send({
       type: "progress",
       id: request.id,
@@ -88,10 +103,12 @@ async function executeRelayTool(
     const explicitTab = typeof args.tabId === "number" ? args.tabId : undefined
     const targetTab = explicitTab ?? (await tabs.currentTabId(sessionID).catch(() => null))
     const label = labelFor(request.tool, request.args ?? {})
-    const hasTab = targetTab !== null && targetTab !== undefined
-    if (hasTab) await showStatus(targetTab, label)
+    if (targetTab !== null && targetTab !== undefined) {
+      statusTab = targetTab
+      statusLabel = label
+      await showStatus(statusTab, statusLabel)
+    }
     const result = await registry.run(request.tool, request.args ?? {}, context)
-    if (hasTab) void idleStatus(targetTab, label)
     relay.send({
       type: "tool_result",
       id: request.id,
@@ -112,6 +129,7 @@ async function executeRelayTool(
       error: error instanceof Error ? error.message : String(error),
     })
   } finally {
+    if (statusTab !== null) void idleStatus(statusTab, statusLabel)
     toolAborts.delete(request.id)
   }
 }

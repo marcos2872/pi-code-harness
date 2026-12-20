@@ -39,6 +39,7 @@ export interface UploadFile {
 
 const CONTENT_SCRIPT = "assets/content.js"
 const FRAME_PREFIX = /^f(\d+)_(ref_\d+)$/
+const BRIDGE_MISSING = "__piBridgeMissing"
 
 export function parseRef(ref: string): { frameId: number; localRef: string } {
   const match = FRAME_PREFIX.exec(ref)
@@ -54,18 +55,6 @@ export function frameTarget(tabId: number, frameId: number): chrome.scripting.In
   return frameId === 0 ? { tabId, frameIds: [0] } : { tabId, frameIds: [frameId] }
 }
 
-async function hasBridge(tabId: number, frameId: number): Promise<boolean> {
-  try {
-    const results = await chrome.scripting.executeScript({
-      target: frameTarget(tabId, frameId),
-      func: () => Boolean((window as unknown as { __piA11y?: unknown }).__piA11y),
-    })
-    return Boolean(results[0]?.result)
-  } catch {
-    return false
-  }
-}
-
 export async function assertScriptable(tabId: number): Promise<void> {
   const tab = await chrome.tabs.get(tabId).catch(() => undefined)
   const url = tab?.url ?? ""
@@ -76,38 +65,48 @@ export async function assertScriptable(tabId: number): Promise<void> {
   }
 }
 
-/** Injeta o content script no frame principal (abas abertas antes de a extensão ser instalada/recarregada). */
-export async function injectContentScript(tabId: number): Promise<boolean> {
-  try {
-    await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: [CONTENT_SCRIPT] })
-    return true
-  } catch {
-    return false
-  }
+function pagePrepareError(): string {
+  return "Could not prepare the page. Reload the tab and try again (chrome:// pages and the Chrome Web Store are blocked)."
 }
 
-export async function ensureBridge(tabId: number, frameId = 0): Promise<void> {
-  if (frameId === 0) await assertScriptable(tabId)
-  if (await hasBridge(tabId, frameId)) return
-  try {
-    await chrome.scripting.executeScript({
-      target: frameTarget(tabId, frameId),
-      files: [CONTENT_SCRIPT],
-    })
-  } catch {
-    throw new Error(
-      frameId === 0
-        ? "Could not prepare the page. Reload the tab and try again (chrome:// pages and the Chrome Web Store are blocked)."
-        : `Could not prepare frame ${frameId}.`,
-    )
-  }
-  if (!(await hasBridge(tabId, frameId))) {
-    throw new Error(
-      frameId === 0
-        ? "Could not prepare the page. Reload the tab and try again (chrome:// pages and the Chrome Web Store are blocked)."
-        : `Could not prepare frame ${frameId}.`,
-    )
-  }
+function framePrepareError(frameId: number): string {
+  return `Could not prepare frame ${frameId}.`
+}
+
+function isMissing(value: unknown): boolean {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      (value as Record<string, unknown>)[BRIDGE_MISSING] === true,
+  )
+}
+
+async function injectFrame(tabId: number, frameId: number): Promise<void> {
+  await chrome.scripting.executeScript({
+    target: frameTarget(tabId, frameId),
+    files: [CONTENT_SCRIPT],
+  })
+}
+
+async function runBridge<T>(
+  tabId: number,
+  frameId: number,
+  fn: string,
+  args: unknown[],
+): Promise<{ value?: T; missing: boolean }> {
+  const results = await chrome.scripting.executeScript({
+    target: frameTarget(tabId, frameId),
+    func: (name: string, params: unknown[]) => {
+      const api = (window as unknown as { __piA11y?: Record<string, (...input: unknown[]) => unknown> })
+        .__piA11y
+      if (!api || typeof api[name] !== "function") return { __piBridgeMissing: true }
+      return api[name](...params)
+    },
+    args: [fn, args],
+  })
+  const result = results[0]?.result
+  if (isMissing(result)) return { missing: true }
+  return { value: result as T | undefined, missing: false }
 }
 
 async function call<T>(
@@ -116,29 +115,48 @@ async function call<T>(
   fn: string,
   args: unknown[],
 ): Promise<T> {
-  await ensureBridge(tabId, frameId)
-  const results = await chrome.scripting.executeScript({
-    target: frameTarget(tabId, frameId),
-    func: (name: string, params: unknown[]) => {
-      const api = (window as unknown as { __piA11y?: Record<string, (...input: unknown[]) => unknown> })
-        .__piA11y
-      if (!api || typeof api[name] !== "function") throw new Error("Page bridge unavailable.")
-      return api[name](...params)
-    },
-    args: [fn, args],
-  })
-  if (results[0]?.result === undefined) {
+  let outcome: { value?: T; missing: boolean } = { missing: false }
+  try {
+    outcome = await runBridge<T>(tabId, frameId, fn, args)
+    if (outcome.missing) {
+      await injectFrame(tabId, frameId)
+      outcome = await runBridge<T>(tabId, frameId, fn, args)
+      if (outcome.missing) {
+        throw new Error(frameId === 0 ? pagePrepareError() : framePrepareError(frameId))
+      }
+    }
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      /Cannot access|No frame|Frame with ID|No tab with id|Could not establish connection|Missing host permission/i.test(
+        error.message,
+      )
+    ) {
+      if (frameId === 0) {
+        await assertScriptable(tabId)
+        throw new Error(pagePrepareError(), { cause: error })
+      }
+      throw new Error(framePrepareError(frameId), { cause: error })
+    }
+    throw error
+  }
+  if (outcome.value === undefined) {
     throw new Error("The page returned no data.")
   }
-  return results[0].result as T
+  return outcome.value
 }
 
 export function generateTree(tabId: number, frameId: number, options: TreeOptions): Promise<TreeResult> {
   return call<TreeResult>(tabId, frameId, "generate", [options])
 }
 
-export function listElements(tabId: number, frameId: number): Promise<A11yElement[]> {
-  return call<A11yElement[]>(tabId, frameId, "elements", [])
+export function findElements(
+  tabId: number,
+  frameId: number,
+  query: string,
+  maxResults: number,
+): Promise<A11yElement[]> {
+  return call<A11yElement[]>(tabId, frameId, "find", [query, maxResults])
 }
 
 export async function resolveRef(tabId: number, ref: string): Promise<A11yElement | null> {
@@ -193,24 +211,41 @@ export function pageText(
   return call<{ text: string; title: string; url: string; source: string }>(tabId, frameId, "pageText", [maxChars])
 }
 
-async function allFrames<T>(tabId: number, fn: string, args: unknown[]): Promise<Array<{ frameId: number; result: T }>> {
-  await ensureBridge(tabId, 0)
-  const results = await chrome.scripting.executeScript({
-    target: { tabId, allFrames: true },
-    func: (name: string, params: unknown[]) => {
-      const api = (window as unknown as { __piA11y?: Record<string, (...input: unknown[]) => unknown> })
-        .__piA11y
-      if (!api || typeof api[name] !== "function") return undefined
-      try {
-        return api[name](...params)
-      } catch {
-        return undefined
-      }
-    },
-    args: [fn, args],
-  })
+async function allFrames<T>(
+  tabId: number,
+  fn: string,
+  args: unknown[],
+): Promise<Array<{ frameId: number; result: T }>> {
+  const invoke = () =>
+    chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: (name: string, params: unknown[]) => {
+        const api = (window as unknown as { __piA11y?: Record<string, (...input: unknown[]) => unknown> })
+          .__piA11y
+        if (!api || typeof api[name] !== "function") return { __piBridgeMissing: true }
+        try {
+          return api[name](...params)
+        } catch {
+          return undefined
+        }
+      },
+      args: [fn, args],
+    })
+  let results: chrome.scripting.InjectionResult<unknown>[]
+  try {
+    results = await invoke()
+    if (results.some((item) => isMissing(item.result))) {
+      await chrome.scripting
+        .executeScript({ target: { tabId, allFrames: true }, files: [CONTENT_SCRIPT] })
+        .catch(() => undefined)
+      results = await invoke()
+    }
+  } catch (error) {
+    await assertScriptable(tabId)
+    throw new Error(pagePrepareError(), { cause: error })
+  }
   return results
-    .filter((item) => item.result !== undefined)
+    .filter((item) => item.result !== undefined && !isMissing(item.result))
     .map((item) => ({ frameId: item.frameId ?? 0, result: item.result as T }))
 }
 
@@ -241,12 +276,20 @@ export async function generateTreeFrames(
   return { frames, combined, count }
 }
 
-export async function listElementsFrames(tabId: number): Promise<A11yElement[]> {
-  const results = await allFrames<A11yElement[]>(tabId, "elements", [])
+export async function findElementsFrames(
+  tabId: number,
+  query: string,
+  maxResults: number,
+): Promise<A11yElement[]> {
+  const results = await allFrames<A11yElement[]>(tabId, "find", [query, maxResults])
   const output: A11yElement[] = []
   for (const { frameId, result } of results) {
+    if (!Array.isArray(result)) continue
     for (const element of result) {
-      output.push({ ...element, ref: frameId === 0 ? element.ref : `f${frameId}_${element.ref}` })
+      output.push({
+        ...element,
+        ref: frameId === 0 ? element.ref : `f${frameId}_${element.ref}`,
+      })
     }
   }
   return output

@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { isSafePlanCommand } from "./plan-mode-core.ts";
 
-const PLAN_ENTRY = "claude-harness.plan-mode";
+const PLAN_ENTRY = "pi-code.plan-mode";
 const WRITE_TOOLS = new Set(["edit", "write"]);
 const SHELL_TOOLS = new Set(["bash", "powershell", "bash_background"]);
 const READ_ONLY_AGENTS = new Set(["Explore", "Plan"]);
@@ -18,7 +18,7 @@ export function installPlanMode(pi: ExtensionAPI): void {
   let plan = "";
   let toolsBefore: string[] | undefined;
 
-  pi.registerFlag("claude-plan-auto-approve", {
+  pi.registerFlag("pi-code-plan-auto-approve", {
     description: "Allow exit_plan_mode without UI confirmation (não recomendado fora de automação)",
     type: "boolean",
     default: false,
@@ -83,13 +83,13 @@ export function installPlanMode(pi: ExtensionAPI): void {
     let approved: boolean;
     if (ctx.hasUI) {
       approved = await ctx.ui.confirm("Approve plan and exit plan mode?", plan.slice(0, 4000));
-    } else if (pi.getFlag("claude-plan-auto-approve") === true) {
+    } else if (pi.getFlag("pi-code-plan-auto-approve") === true) {
       approved = true;
     } else {
       return {
         approved: false,
         message:
-          "Plan approval requires an interactive UI (or --claude-plan-auto-approve in automation). Stay read-only and keep refining the plan.",
+          "Plan approval requires an interactive UI (or --pi-code-plan-auto-approve in automation). Stay read-only and keep refining the plan.",
       };
     }
 

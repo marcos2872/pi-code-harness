@@ -16,7 +16,7 @@ test("buildSessionReminders contains env, git, deferred, agents, date and attrib
       recentCommits: ["abc123 init"],
     },
     model: { provider: "opencode-go", name: "deepseek" },
-    rules: [{ path: ".claude/rules/test.md", content: "Always test." }],
+    rules: [{ path: ".pi/rules/test.md", content: "Always test." }],
   });
   const text = blocks.join("\n");
   assert.match(text, /Primary working directory: \/tmp\/proj/);
@@ -30,14 +30,14 @@ test("buildSessionReminders contains env, git, deferred, agents, date and attrib
   assert.match(text, /Always test\./);
 });
 
-test("discoverRuleFiles walks .claude/rules recursively", () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-rules-"));
+test("discoverRuleFiles walks .pi/rules recursively", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-rules-"));
   try {
-    mkdirSync(join(dir, ".claude", "rules", "sub"), { recursive: true });
-    writeFileSync(join(dir, ".claude", "rules", "a.md"), "rule A");
-    writeFileSync(join(dir, ".claude", "rules", "sub", "b.md"), "rule B");
+    mkdirSync(join(dir, ".pi", "rules", "sub"), { recursive: true });
+    writeFileSync(join(dir, ".pi", "rules", "a.md"), "rule A");
+    writeFileSync(join(dir, ".pi", "rules", "sub", "b.md"), "rule B");
     const rules = discoverRuleFiles(dir);
-    assert.deepEqual(rules.map((r) => r.path), [".claude/rules/a.md", ".claude/rules/sub/b.md"]);
+    assert.deepEqual(rules.map((r) => r.path), [".pi/rules/a.md", ".pi/rules/sub/b.md"]);
     assert.equal(rules[1].content, "rule B");
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -45,7 +45,7 @@ test("discoverRuleFiles walks .claude/rules recursively", () => {
 });
 
 test("readGitSummary returns null outside git and summary inside a repo", () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-git-"));
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-git-"));
   try {
     assert.equal(readGitSummary(dir), null);
   } finally {
@@ -54,12 +54,12 @@ test("readGitSummary returns null outside git and summary inside a repo", () => 
 });
 
 test("installReminders injects context once and registers resource paths", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-rem-"));
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-rem-"));
   try {
-    mkdirSync(join(dir, ".claude", "rules"), { recursive: true });
-    mkdirSync(join(dir, ".claude", "skills"), { recursive: true });
-    mkdirSync(join(dir, ".claude", "commands"), { recursive: true });
-    writeFileSync(join(dir, ".claude", "rules", "r.md"), "RULE_MARKER");
+    mkdirSync(join(dir, ".pi", "rules"), { recursive: true });
+    mkdirSync(join(dir, ".pi", "skills"), { recursive: true });
+    mkdirSync(join(dir, ".pi", "prompts"), { recursive: true });
+    writeFileSync(join(dir, ".pi", "rules", "r.md"), "RULE_MARKER");
 
     const handlers: Record<string, Function[]> = {};
     const fakePi: any = {
@@ -74,25 +74,25 @@ test("installReminders injects context once and registers resource paths", async
     for (const fn of handlers.session_start ?? []) await fn({}, ctx);
 
     const resources = await handlers.resources_discover[0]({}, ctx);
-    assert.deepEqual(resources.skillPaths, [join(dir, ".claude", "skills")]);
-    assert.deepEqual(resources.promptPaths, [join(dir, ".claude", "commands")]);
+    assert.deepEqual(resources.skillPaths, [join(dir, ".pi", "skills")]);
+    assert.deepEqual(resources.promptPaths, [join(dir, ".pi", "prompts")]);
 
     const event: any = { systemPromptOptions: { sections: {} } };
     await handlers.before_agent_start[0](event, ctx);
-    const first = event.systemPromptOptions.sections.claude_context;
+    const first = event.systemPromptOptions.sections.pi_code_context;
     assert.match(first, /RULE_MARKER/);
     assert.match(first, /Today's date is/);
 
     event.systemPromptOptions.sections = {};
     await handlers.before_agent_start[0](event, ctx);
-    assert.equal(event.systemPromptOptions.sections.claude_context, first);
+    assert.equal(event.systemPromptOptions.sections.pi_code_context, first);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test("installReminders only lists deferred tools and agents that are registered", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-rem-filter-"));
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-rem-filter-"));
   try {
     const handlers: Record<string, Function[]> = {};
     const fakePi: any = {
@@ -107,7 +107,7 @@ test("installReminders only lists deferred tools and agents that are registered"
     await handlers.session_start[0]({}, ctx);
     const event: any = { systemPromptOptions: { sections: {} } };
     await handlers.before_agent_start[0](event, ctx);
-    const text = event.systemPromptOptions.sections.claude_context;
+    const text = event.systemPromptOptions.sections.pi_code_context;
     assert.match(text, /task_create/);
     assert.doesNotMatch(text, /bash_background/);
     assert.doesNotMatch(text, /Available agent types/);
@@ -117,7 +117,7 @@ test("installReminders only lists deferred tools and agents that are registered"
 });
 
 test("installReminders lists unified subagent profiles when the subagent tool is registered", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-rem-subagent-"));
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-rem-subagent-"));
   try {
     const handlers: Record<string, Function[]> = {};
     const fakePi: any = {
@@ -132,7 +132,7 @@ test("installReminders lists unified subagent profiles when the subagent tool is
     await handlers.session_start[0]({}, ctx);
     const event: any = { systemPromptOptions: { sections: {} } };
     await handlers.before_agent_start[0](event, ctx);
-    const text = event.systemPromptOptions.sections.claude_context;
+    const text = event.systemPromptOptions.sections.pi_code_context;
     assert.match(text, /Available agent types for the subagent tool/);
     for (const name of ["Explore", "Plan", "general-purpose", "fork"]) {
       assert.ok(text.includes(`- ${name}:`), `missing profile ${name}`);

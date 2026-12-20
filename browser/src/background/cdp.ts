@@ -16,6 +16,7 @@ export interface NetworkEntry {
   url: string
   method: string
   status?: number
+  failed?: string
   domain: string
   timestamp: number
   /** Headers só em memória (nunca em disco); o relay mostra quando pedido. */
@@ -42,17 +43,23 @@ interface TabState {
   attached: boolean
   attaching?: Promise<void>
   runtime: boolean
+  log: boolean
   network: boolean
   page: boolean
   /** Emulação de foco ativa (aba em segundo plano recebendo input). */
   focusEmulated: boolean
   domain: string
+  url: string
+  loaderId: string
   console: ConsoleEntry[]
   networkEntries: NetworkEntry[]
+  networkById: Map<string, NetworkEntry>
 }
 
 const MAX_CONSOLE = 500
 const MAX_NETWORK = 500
+const COMMAND_TIMEOUT_MS = 20_000
+const ATTACH_TIMEOUT_MS = 10_000
 
 function domainOf(url: string | undefined): string {
   if (!url) return ""
@@ -61,6 +68,32 @@ function domainOf(url: string | undefined): string {
   } catch {
     return ""
   }
+}
+
+function formatConsoleArg(arg: unknown): string {
+  const item = arg as {
+    type?: string
+    value?: unknown
+    description?: string
+    subtype?: string
+    preview?: {
+      description?: string
+      properties?: Array<{ name?: string; type?: string; value?: string }>
+    }
+  }
+  if (item.value !== undefined) {
+    return typeof item.value === "string" ? item.value : JSON.stringify(item.value)
+  }
+  if (item.type === "undefined") return "undefined"
+  if (item.type === "object" && item.subtype === "null") return "null"
+  if (item.preview?.properties) {
+    const props = item.preview.properties
+      .map((prop) => `${prop.name ?? "?"}: ${prop.value ?? prop.type ?? ""}`)
+      .join(", ")
+    const desc = item.preview.description ?? item.description ?? "Object"
+    return `${desc} {${props}}`
+  }
+  return item.description ?? item.type ?? ""
 }
 
 export class Cdp {
@@ -72,12 +105,16 @@ export class Cdp {
       state = {
         attached: false,
         runtime: false,
+        log: false,
         network: false,
         page: false,
         focusEmulated: false,
         domain: "",
+        url: "",
+        loaderId: "",
         console: [],
         networkEntries: [],
+        networkById: new Map(),
       }
       this.tabs.set(tabId, state)
     }
@@ -92,17 +129,26 @@ export class Cdp {
     chrome.debugger.onDetach.addListener((source) => {
       if (source.tabId === undefined) return
       const state = this.tabs.get(source.tabId)
-      if (state) {
-        state.attached = false
-        state.runtime = false
-        state.network = false
-        state.page = false
-        state.focusEmulated = false
-      }
+      if (state) this.resetAttached(state)
     })
     chrome.tabs.onRemoved.addListener((tabId) => {
       this.tabs.delete(tabId)
     })
+  }
+
+  private resetAttached(state: TabState): void {
+    state.attached = false
+    state.runtime = false
+    state.log = false
+    state.network = false
+    state.page = false
+    state.focusEmulated = false
+  }
+
+  private resetCapture(state: TabState): void {
+    state.console = []
+    state.networkEntries = []
+    state.networkById.clear()
   }
 
   async attach(tabId: number): Promise<void> {
@@ -110,7 +156,16 @@ export class Cdp {
     if (state.attached) return
     if (state.attaching) return state.attaching
     state.attaching = new Promise<void>((resolve, reject) => {
+      let settled = false
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        reject(new Error(t("cdp.attachFailed", { error: "timeout" })))
+      }, ATTACH_TIMEOUT_MS)
       chrome.debugger.attach({ tabId }, "1.3", () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
         const error = chrome.runtime.lastError?.message
         if (error) {
           reject(
@@ -137,11 +192,7 @@ export class Cdp {
     await new Promise<void>((resolve) => {
       chrome.debugger.detach({ tabId }, () => {
         void chrome.runtime.lastError
-        state.attached = false
-        state.runtime = false
-        state.network = false
-        state.page = false
-        state.focusEmulated = false
+        this.resetAttached(state)
         resolve()
       })
     })
@@ -155,12 +206,23 @@ export class Cdp {
     tabId: number,
     method: string,
     params?: Record<string, unknown>,
+    timeoutMs = COMMAND_TIMEOUT_MS,
   ): Promise<T> {
     await this.attach(tabId)
     return new Promise<T>((resolve, reject) => {
+      let settled = false
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        reject(new Error(`${method}: timed out after ${timeoutMs}ms`))
+      }, timeoutMs)
       chrome.debugger.sendCommand({ tabId }, method, params ?? {}, (result) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
         const error = chrome.runtime.lastError?.message
         if (error) {
+          this.onCommandError(tabId, error)
           reject(new Error(`${method}: ${error}`))
           return
         }
@@ -169,11 +231,27 @@ export class Cdp {
     })
   }
 
+  private onCommandError(tabId: number, error: string): void {
+    if (/not attached|No tab with given id|Target closed|Session with given id not found|detached/i.test(error)) {
+      const state = this.tabs.get(tabId)
+      if (state) this.resetAttached(state)
+    }
+  }
+
   async enableRuntime(tabId: number): Promise<void> {
     const state = this.state(tabId)
-    if (state.runtime) return
-    await this.command(tabId, "Runtime.enable")
-    state.runtime = true
+    if (!state.runtime) {
+      await this.command(tabId, "Runtime.enable")
+      state.runtime = true
+    }
+    if (!state.log) {
+      try {
+        await this.command(tabId, "Log.enable")
+        state.log = true
+      } catch {
+        // Log domain é opcional (captura 404/CORS/CSP); não bloqueia a tool.
+      }
+    }
   }
 
   async enablePage(tabId: number): Promise<void> {
@@ -207,10 +285,11 @@ export class Cdp {
     tabId: number,
     expression: string,
     options: { awaitPromise?: boolean; timeoutMs?: number } = {},
-  ): Promise<{ value: unknown; exception?: string }> {
+  ): Promise<{ value: unknown; description?: string; type?: string; exception?: string }> {
+    await this.enablePage(tabId)
     await this.enableRuntime(tabId)
     const result = await this.command<{
-      result?: { value?: unknown; description?: string }
+      result?: { value?: unknown; description?: string; type?: string }
       exceptionDetails?: { text?: string; exception?: { description?: string } }
     }>(tabId, "Runtime.evaluate", {
       expression,
@@ -228,7 +307,11 @@ export class Cdp {
           t("cdp.jsUnknownError"),
       }
     }
-    return { value: result.result?.value }
+    return {
+      value: result.result?.value,
+      description: result.result?.description,
+      type: result.result?.type,
+    }
   }
 
   async screenshot(
@@ -294,7 +377,12 @@ export class Cdp {
     tabId: number,
     type: "keyDown" | "keyUp",
     key: string,
-    options: { code?: string; windowsVirtualKeyCode?: number; modifiers?: number } = {},
+    options: {
+      code?: string
+      windowsVirtualKeyCode?: number
+      modifiers?: number
+      text?: string
+    } = {},
   ): Promise<void> {
     await this.enableFocusEmulation(tabId)
     await this.command(tabId, "Input.dispatchKeyEvent", {
@@ -303,6 +391,7 @@ export class Cdp {
       code: options.code ?? key,
       windowsVirtualKeyCode: options.windowsVirtualKeyCode,
       modifiers: options.modifiers ?? 0,
+      ...(options.text !== undefined ? { text: options.text } : {}),
     })
   }
 
@@ -335,22 +424,21 @@ export class Cdp {
   }
 
   clearNetwork(tabId: number): void {
-    this.state(tabId).networkEntries = []
+    const state = this.state(tabId)
+    state.networkEntries = []
+    state.networkById.clear()
+  }
+
+  /** Limpa console e rede antes de uma navegação nova (evita dados da página anterior). */
+  clearCapture(tabId: number): void {
+    this.resetCapture(this.state(tabId))
   }
 
   private onEvent(tabId: number, method: string, params: Record<string, unknown>): void {
     const state = this.state(tabId)
     if (method === "Runtime.consoleAPICalled") {
       const args = Array.isArray(params.args) ? params.args : []
-      const text = args
-        .map((arg) => {
-          const item = arg as { value?: unknown; description?: string; type?: string }
-          if (item.value !== undefined) {
-            return typeof item.value === "string" ? item.value : JSON.stringify(item.value)
-          }
-          return item.description ?? item.type ?? ""
-        })
-        .join(" ")
+      const text = args.map(formatConsoleArg).join(" ")
       this.pushConsole(state, {
         type: typeof params.type === "string" ? params.type : "log",
         text,
@@ -364,48 +452,127 @@ export class Cdp {
         | undefined
       this.pushConsole(state, {
         type: "exception",
-        text: details?.exception?.description ?? details?.text ?? "Exceção",
+        text: details?.exception?.description ?? details?.text ?? "Exception",
         timestamp: Date.now(),
         url: details?.url,
         lineNumber: details?.lineNumber,
       })
       return
     }
+    if (method === "Log.entryAdded") {
+      const entry = params.entry as
+        | {
+            source?: string
+            level?: string
+            text?: string
+            url?: string
+            lineNumber?: number
+            timestamp?: number
+          }
+        | undefined
+      if (!entry) return
+      const level =
+        entry.level === "error" ? "error" : entry.level === "warning" ? "warning" : "log"
+      this.pushConsole(state, {
+        type: level,
+        text: entry.text ?? "",
+        timestamp: typeof entry.timestamp === "number" ? entry.timestamp : Date.now(),
+        url: entry.url,
+        lineNumber: entry.lineNumber,
+      })
+      return
+    }
+    if (method === "Page.javascriptDialogOpening") {
+      const type = typeof params.type === "string" ? params.type : "alert"
+      const message = typeof params.message === "string" ? params.message : ""
+      this.pushConsole(state, {
+        type: "dialog",
+        text: `[${type}] ${message}`,
+        timestamp: Date.now(),
+      })
+      // Diálogo aberto bloqueia a página e os comandos CDP: descarta em vez de travar.
+      chrome.debugger.sendCommand(
+        { tabId },
+        "Page.handleJavaScriptDialog",
+        { accept: false },
+        () => {
+          void chrome.runtime.lastError
+        },
+      )
+      return
+    }
     if (method === "Page.frameNavigated") {
-      const frame = params.frame as { url?: string; parentId?: string } | undefined
+      const frame = params.frame as
+        | { id?: string; url?: string; parentId?: string; loaderId?: string }
+        | undefined
       if (!frame?.parentId) {
         // Documento novo: a emulação de foco não sobrevive à navegação.
         state.focusEmulated = false
+        const loaderId = typeof frame?.loaderId === "string" ? frame.loaderId : ""
+        if (state.loaderId && loaderId && loaderId !== state.loaderId) {
+          this.resetCapture(state)
+        }
+        if (loaderId) state.loaderId = loaderId
         if (frame?.url) {
+          state.url = frame.url
           const next = domainOf(frame.url)
-          if (state.domain && next && state.domain !== next) state.networkEntries = []
-          state.domain = next
+          if (next) state.domain = next
         }
       }
       return
     }
     if (method === "Network.requestWillBeSent") {
-      const request = params.request as { url?: string; method?: string; headers?: unknown } | undefined
+      const request = params.request as
+        | { url?: string; method?: string; headers?: unknown }
+        | undefined
+      const requestId = String(params.requestId ?? "")
       const url = request?.url ?? ""
-      const domain = domainOf(url)
-      if (state.domain && domain && state.domain !== domain) return
-      state.networkEntries.push({
-        requestId: String(params.requestId ?? ""),
+      const redirect = params.redirectResponse as
+        | { status?: number; headers?: unknown }
+        | undefined
+      const existing = state.networkById.get(requestId)
+      if (existing) {
+        existing.url = url
+        existing.method = request?.method ?? existing.method
+        existing.domain = domainOf(url)
+        existing.timestamp = Date.now()
+        existing.requestHeaders = guardarHeaders(request?.headers)
+        existing.failed = undefined
+        if (typeof redirect?.status === "number") existing.status = redirect.status
+        const redirectHeaders = guardarHeaders(redirect?.headers)
+        if (redirectHeaders) existing.responseHeaders = redirectHeaders
+        return
+      }
+      const entry: NetworkEntry = {
+        requestId,
         url,
         method: request?.method ?? "GET",
-        domain,
+        domain: domainOf(url),
         timestamp: Date.now(),
         requestHeaders: guardarHeaders(request?.headers),
-      })
-      if (state.networkEntries.length > MAX_NETWORK) state.networkEntries.shift()
+      }
+      state.networkEntries.push(entry)
+      state.networkById.set(requestId, entry)
+      if (state.networkEntries.length > MAX_NETWORK) {
+        const removed = state.networkEntries.shift()
+        if (removed) state.networkById.delete(removed.requestId)
+      }
       return
     }
     if (method === "Network.responseReceived") {
       const response = params.response as { status?: number; headers?: unknown } | undefined
-      const entry = state.networkEntries.find((item) => item.requestId === params.requestId)
+      const entry = state.networkById.get(String(params.requestId ?? ""))
       if (entry) {
         if (typeof response?.status === "number") entry.status = response.status
-        entry.responseHeaders = guardarHeaders(response?.headers)
+        const headers = guardarHeaders(response?.headers)
+        if (headers) entry.responseHeaders = headers
+      }
+      return
+    }
+    if (method === "Network.loadingFailed") {
+      const entry = state.networkById.get(String(params.requestId ?? ""))
+      if (entry) {
+        entry.failed = typeof params.errorText === "string" ? params.errorText : "failed"
       }
       return
     }

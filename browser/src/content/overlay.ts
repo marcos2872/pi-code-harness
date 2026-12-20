@@ -5,6 +5,10 @@
  * Só no frame principal, acima de tudo e sem capturar eventos. A API fica em
  * `window.__piOverlay` no mundo isolado do content script; o background a chama
  * por `chrome.scripting.executeScript` (ver background/overlay.ts).
+ *
+ * O DOM do overlay só é criado na primeira vez que o agente usa a aba, e as
+ * animações só rodam enquanto ele está visível: páginas comuns não pagam custo
+ * de DOM, estilo nem GPU.
  */
 export interface OverlayApi {
   /** Acende a borda e atualiza a pílula com a ação em andamento. */
@@ -48,11 +52,12 @@ const STYLE = `
       ${ACCENT} 0%, ${ACCENT_SOFT} 12%, ${ACCENT} 28%,
       rgba(${ACCENT_RGB}, .18) 50%,
       ${ACCENT} 72%, ${ACCENT_SOFT} 88%, ${ACCENT} 100%);
-    animation: spin 3.4s linear infinite; }
+    animation: spin 3.4s linear infinite; animation-play-state: paused; }
   .glow { position: absolute; inset: 0;
     box-shadow: inset 0 0 40px 4px rgba(${ACCENT_RGB}, .30),
                 inset 0 0 120px rgba(${ACCENT_RGB}, .10);
-    animation: pulse 2.6s ease-in-out infinite; }
+    animation: pulse 2.6s ease-in-out infinite; animation-play-state: paused; }
+  .frame.on .ring::before, .frame.on .glow { animation-play-state: running; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes pulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
 
@@ -87,7 +92,8 @@ const STYLE = `
     animation: ripple ${RIPPLE_MS}ms ease-out forwards; }
   @keyframes ripple {
     from { transform: translate3d(var(--x), var(--y), 0) scale(.2); opacity: .95; }
-    to { transform: translate3d(var(--x), var(--y), 0) scale(1.5); opacity: 0; } }
+    to { transform: translate3d(var(--x), var(--y), 0) scale(1.5); opacity: 0; }
+  }
 
   /* Aba escondida: animação pausada, mesma aparência, menos CPU/GPU. */
   .frame.paused .ring::before, .frame.paused .glow { animation-play-state: paused; }
@@ -100,131 +106,166 @@ const STYLE = `
   }
 `
 
+interface Mounted {
+  host: HTMLDivElement
+  frame: HTMLDivElement
+  pill: HTMLDivElement
+  dot: HTMLSpanElement
+  label: HTMLSpanElement
+  cursor: HTMLDivElement
+  overlayOff: () => void
+  show: (text: string, busy: boolean) => void
+  move: (x: number, y: number, click: boolean) => void
+}
+
 export function installOverlay(): void {
   if (window.top !== window) return
   if (window.__piOverlay) return
-  if (!document.documentElement) {
-    document.addEventListener("DOMContentLoaded", () => installOverlay(), { once: true })
-    return
-  }
 
-  document.getElementById(HOST_ID)?.remove()
-  const host = document.createElement("div")
-  host.id = HOST_ID
-  host.setAttribute("aria-hidden", "true")
-  host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647"
-  const root = host.attachShadow({ mode: "open" })
-  const style = document.createElement("style")
-  style.textContent = STYLE
-  root.appendChild(style)
+  let mounted: Mounted | null = null
+  let pendingStatus: { text: string; busy: boolean } | null = null
+  let pendingMove: { x: number; y: number; click: boolean } | null = null
+  let waitingDom = false
 
-  const frame = document.createElement("div")
-  frame.className = "frame"
-  const glow = document.createElement("div")
-  glow.className = "glow"
-  const ring = document.createElement("div")
-  ring.className = "ring"
-  frame.append(glow, ring)
-  root.appendChild(frame)
-
-  const pill = document.createElement("div")
-  pill.className = "pill"
-  const dot = document.createElement("span")
-  dot.className = "dot"
-  const label = document.createElement("span")
-  label.className = "label"
-  label.setAttribute("role", "status")
-  label.setAttribute("aria-live", "polite")
-  const stop = document.createElement("button")
-  stop.type = "button"
-  stop.className = "stop"
-  stop.textContent = "Parar"
-  stop.addEventListener("click", () => {
-    void chrome.runtime.sendMessage({ type: "pi:stop" }).catch(() => undefined)
-  })
-  pill.append(dot, label, stop)
-  root.appendChild(pill)
-
-  const cursor = document.createElement("div")
-  cursor.className = "cursor snap"
-  cursor.innerHTML = `<svg width="22" height="28" viewBox="0 0 18 24"><path d="M1 1 L1 18 L5 14.5 L7.5 22 L11 20.5 L8.5 13 L14 13 Z"/></svg>`
-  root.appendChild(cursor)
-
-  document.documentElement.appendChild(host)
-
-  let hideTimer: ReturnType<typeof setTimeout> | undefined
-  let cursorTimer: ReturnType<typeof setTimeout> | undefined
-  let pressTimer: ReturnType<typeof setTimeout> | undefined
-  let cursorPlaced = false
-  let busyActive = false
-
-  const syncPaused = () =>
-    frame.classList.toggle("paused", document.visibilityState === "hidden")
-  document.addEventListener("visibilitychange", syncPaused)
-
-  const overlayOff = (): void => {
-    clearTimeout(hideTimer)
-    clearTimeout(cursorTimer)
-    hideTimer = undefined
-    cursorTimer = undefined
-    busyActive = false
-    // Sem transição: capturas saem sem pegar o fade no meio.
-    frame.style.transition = "none"
-    pill.style.transition = "none"
-    cursor.style.transition = "none"
-    frame.classList.remove("on")
-    pill.classList.remove("on")
-    cursor.classList.remove("on")
-  }
-
-  const arm = (ms: number): void => {
-    clearTimeout(hideTimer)
-    hideTimer = setTimeout(overlayOff, ms)
-  }
-
-  const showCursor = (): void => {
-    cursor.classList.add("on")
-    clearTimeout(cursorTimer)
-    cursorTimer = setTimeout(() => cursor.classList.remove("on"), CURSOR_IDLE_MS)
-  }
-
-  const show = (text: string, busy: boolean): void => {
-    const wasOn = frame.classList.contains("on")
-    // Primeira aparição acende sem fade: o GIF e o print pegam o estado real.
-    frame.style.transition = wasOn ? "" : "none"
-    pill.style.transition = wasOn ? "" : "none"
-    label.textContent = text
-    dot.classList.toggle("busy", busy)
-    frame.classList.add("on")
-    pill.classList.add("on")
-    if (!wasOn) {
-      void frame.offsetWidth
-      requestAnimationFrame(() => {
-        frame.style.transition = ""
-        pill.style.transition = ""
-      })
+  const whenReady = (): boolean => {
+    if (document.documentElement) return true
+    if (!waitingDom) {
+      waitingDom = true
+      document.addEventListener(
+        "DOMContentLoaded",
+        () => {
+          waitingDom = false
+          const status = pendingStatus
+          const move = pendingMove
+          pendingStatus = null
+          pendingMove = null
+          if (status) api.status(status.text, status.busy)
+          if (move) api.move(move.x, move.y, move.click)
+        },
+        { once: true },
+      )
     }
-    busyActive = busy
-    arm(busy ? BUSY_WATCHDOG_MS : IDLE_WATCHDOG_MS)
+    return false
   }
 
-  const clickAt = (x: number, y: number): void => {
-    cursor.classList.add("press")
-    clearTimeout(pressTimer)
-    pressTimer = setTimeout(() => cursor.classList.remove("press"), PRESS_MS)
-    const ripple = document.createElement("div")
-    ripple.className = "ripple"
-    ripple.style.setProperty("--x", `${x}px`)
-    ripple.style.setProperty("--y", `${y}px`)
-    root.appendChild(ripple)
-    setTimeout(() => ripple.remove(), RIPPLE_MS + 100)
-  }
+  const create = (): Mounted | null => {
+    if (mounted) return mounted
+    if (!whenReady()) return null
 
-  window.__piOverlay = {
-    status(text, busy = false) {
-      show(text, busy)
-    },
-    move(x, y, click = false) {
+    document.getElementById(HOST_ID)?.remove()
+    const host = document.createElement("div")
+    host.id = HOST_ID
+    host.setAttribute("aria-hidden", "true")
+    host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647"
+    const root = host.attachShadow({ mode: "open" })
+    const style = document.createElement("style")
+    style.textContent = STYLE
+    root.appendChild(style)
+
+    const frame = document.createElement("div")
+    frame.className = "frame"
+    const glow = document.createElement("div")
+    glow.className = "glow"
+    const ring = document.createElement("div")
+    ring.className = "ring"
+    frame.append(glow, ring)
+    root.appendChild(frame)
+
+    const pill = document.createElement("div")
+    pill.className = "pill"
+    const dot = document.createElement("span")
+    dot.className = "dot"
+    const label = document.createElement("span")
+    label.className = "label"
+    label.setAttribute("role", "status")
+    label.setAttribute("aria-live", "polite")
+    const stop = document.createElement("button")
+    stop.type = "button"
+    stop.className = "stop"
+    stop.textContent = "Parar"
+    stop.addEventListener("click", () => {
+      void chrome.runtime.sendMessage({ type: "pi:stop" }).catch(() => undefined)
+    })
+    pill.append(dot, label, stop)
+    root.appendChild(pill)
+
+    const cursor = document.createElement("div")
+    cursor.className = "cursor snap"
+    cursor.innerHTML = `<svg width="22" height="28" viewBox="0 0 18 24"><path d="M1 1 L1 18 L5 14.5 L7.5 22 L11 20.5 L8.5 13 L14 13 Z"/></svg>`
+    root.appendChild(cursor)
+
+    document.documentElement.appendChild(host)
+
+    let hideTimer: ReturnType<typeof setTimeout> | undefined
+    let cursorTimer: ReturnType<typeof setTimeout> | undefined
+    let pressTimer: ReturnType<typeof setTimeout> | undefined
+    let cursorPlaced = false
+    let busyActive = false
+
+    const syncPaused = () =>
+      frame.classList.toggle("paused", document.visibilityState === "hidden")
+    document.addEventListener("visibilitychange", syncPaused)
+    syncPaused()
+
+    const overlayOff = (): void => {
+      clearTimeout(hideTimer)
+      clearTimeout(cursorTimer)
+      hideTimer = undefined
+      cursorTimer = undefined
+      busyActive = false
+      // Sem transição: capturas saem sem pegar o fade no meio.
+      frame.style.transition = "none"
+      pill.style.transition = "none"
+      cursor.style.transition = "none"
+      frame.classList.remove("on")
+      pill.classList.remove("on")
+      cursor.classList.remove("on")
+    }
+
+    const arm = (ms: number): void => {
+      clearTimeout(hideTimer)
+      hideTimer = setTimeout(overlayOff, ms)
+    }
+
+    const showCursor = (): void => {
+      cursor.classList.add("on")
+      clearTimeout(cursorTimer)
+      cursorTimer = setTimeout(() => cursor.classList.remove("on"), CURSOR_IDLE_MS)
+    }
+
+    const show = (text: string, busy: boolean): void => {
+      const wasOn = frame.classList.contains("on")
+      // Primeira aparição acende sem fade: o GIF e o print pegam o estado real.
+      frame.style.transition = wasOn ? "" : "none"
+      pill.style.transition = wasOn ? "" : "none"
+      label.textContent = text
+      dot.classList.toggle("busy", busy)
+      frame.classList.add("on")
+      pill.classList.add("on")
+      if (!wasOn) {
+        void frame.offsetWidth
+        requestAnimationFrame(() => {
+          frame.style.transition = ""
+          pill.style.transition = ""
+        })
+      }
+      busyActive = busy
+      arm(busy ? BUSY_WATCHDOG_MS : IDLE_WATCHDOG_MS)
+    }
+
+    const clickAt = (x: number, y: number): void => {
+      cursor.classList.add("press")
+      clearTimeout(pressTimer)
+      pressTimer = setTimeout(() => cursor.classList.remove("press"), PRESS_MS)
+      const ripple = document.createElement("div")
+      ripple.className = "ripple"
+      ripple.style.setProperty("--x", `${x}px`)
+      ripple.style.setProperty("--y", `${y}px`)
+      root.appendChild(ripple)
+      setTimeout(() => ripple.remove(), RIPPLE_MS + 100)
+    }
+
+    const move = (x: number, y: number, click: boolean): void => {
       if (!host.isConnected) document.documentElement.appendChild(host)
       frame.classList.add("on")
       pill.classList.add("on")
@@ -240,7 +281,35 @@ export function installOverlay(): void {
       }
       showCursor()
       if (click) clickAt(x, y)
-    },
-    hide: overlayOff,
+    }
+
+    mounted = { host, frame, pill, dot, label, cursor, overlayOff, show, move }
+    return mounted
   }
+
+  const api: OverlayApi = {
+    status(text, busy = false) {
+      const ui = create()
+      if (!ui) {
+        pendingStatus = { text, busy }
+        return
+      }
+      pendingStatus = null
+      ui.show(text, busy)
+    },
+    move(x, y, click = false) {
+      const ui = create()
+      if (!ui) {
+        pendingMove = { x, y, click }
+        return
+      }
+      pendingMove = null
+      ui.move(x, y, click)
+    },
+    hide() {
+      mounted?.overlayOff()
+    },
+  }
+
+  window.__piOverlay = api
 }

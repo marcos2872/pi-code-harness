@@ -1,18 +1,18 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const CLAUDE_PROMPT_PATH = fileURLToPath(
-  new URL("../resources/prompts/claude-system.md", import.meta.url),
+export const PI_CODE_PROMPT_PATH = fileURLToPath(
+  new URL("../resources/prompts/pi-code-system.md", import.meta.url),
 );
 
-const TEMPLATE = readFileSync(CLAUDE_PROMPT_PATH, "utf8");
+const TEMPLATE = readFileSync(PI_CODE_PROMPT_PATH, "utf8");
 
 export interface ToolListing {
   name: string;
   snippet: string;
 }
 
-export interface ClaudePromptOptions {
+export interface PiCodePromptOptions {
   tools?: ToolListing[];
   guidelines?: string[];
 }
@@ -35,7 +35,7 @@ function renderTools(tools: ToolListing[], guidelines: string[]): string {
   return lines.join("\n");
 }
 
-export function buildClaudePrompt(options: ClaudePromptOptions = {}): string {
+export function buildPiCodePrompt(options: PiCodePromptOptions = {}): string {
   return TEMPLATE.replace("{{TOOLS}}", () => renderTools(options.tools ?? [], options.guidelines ?? []));
 }
 

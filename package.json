@@ -1,8 +1,8 @@
 {
-  "name": "pi-claude-harness",
+  "name": "pi-code-harness",
   "version": "0.1.0",
   "private": true,
-  "description": "Harness estilo Claude Code para Pi: prompts, lembretes, tools, agentes, skills e compactação.",
+  "description": "Harness pi-code para Pi: prompts, lembretes, tools, subagentes, skills e compactação.",
   "type": "module",
   "keywords": [
     "pi-package"

@@ -1,19 +1,19 @@
-# Integrar extensões do agents-config ao pi-claude (harness único) — plano
+# Integrar extensões do agents-config ao pi-code (harness único) — plano
 
 - Status: concluído — validado (testes, smoke, build do browser e benchmark)
 - Atualizado: 2026-12-20
 - Próximo passo: nenhum — plano aplicado e validado
 
 ## Objetivo
-Vendorizar no `pi-claude` as extensões `ask_user_question`, `browser-relay`, `quota`, `web_fetch`, `subagents` e a extensão Chrome `browser/`, com suas dependências de apoio; unificar o subagente do harness e do `subagents` em um único mecanismo (perfis Claude Code sobre o `subagents` existente), removendo a tool `agent` própria; validar com testes, smoke de carregamento e benchmark A/B.
+Vendorizar no `pi-code-harness` as extensões `ask_user_question`, `browser-relay`, `quota`, `web_fetch`, `subagents` e a extensão Chrome `browser/`, com suas dependências de apoio; unificar o subagente do harness e do `subagents` em um único mecanismo (perfis pi-code sobre o `subagents` existente), removendo a tool `agent` própria; validar com testes, smoke de carregamento e benchmark A/B.
 
 ## Pressupostos
 - Layout espelhado em `pi/` (`pi/extensions`, `pi/subagents`, `pi/lib`, `pi/agents`) para manter os imports relativos do `subagents` (`../extensions/guard.ts`, `../extensions/web-fetch.ts`, `../agents`) sem alterar código copiado.
-- `agents-config` global permanece intocado; o pacote `pi-claude` passa a conter seus próprios arquivos.
+- `agents-config` global permanece intocado; o pacote `pi-code-harness` passa a conter seus próprios arquivos.
 - Unificação dos subagentes: adotar a extensão `pi/subagents` como o único sistema de subagentes; remover `src/agents.ts`, `src/agents-core.ts` e a tool `agent`; criar perfis unificados em `pi/agents/` (`Explore`, `Plan`, `general-purpose`, `fork`) combinando os prompts/regras do harness e do `scout`/`worker` (auto-exit, `ask_question`, delegação, fork).
-- **Padrão Claude Code:** toda a superfície voltada ao modelo (prompt de sistema, manuais, descrições/promptSnippets/guidelines de tools e prompts de agentes) deve seguir o mesmo contrato do harness já existente — instruções em inglês, prescritivas (quando usar, restrições, segurança, verificação, exemplos) e adaptadas aos nomes de tools do Pi. Código, comandos e UI voltados ao usuário (ex.: `/cota`, mensagens de status) podem continuar em português; não copiar descrições/comportamento legado em português sem adaptação.
+- **Padrão pi-code:** toda a superfície voltada ao modelo (prompt de sistema, manuais, descrições/promptSnippets/guidelines de tools e prompts de agentes) deve seguir o mesmo contrato do harness já existente — instruções em inglês, prescritivas (quando usar, restrições, segurança, verificação, exemplos) e adaptadas aos nomes de tools do Pi. Código, comandos e UI voltados ao usuário (ex.: `/cota`, mensagens de status) podem continuar em português; não copiar descrições/comportamento legado em português sem adaptação.
 - `browser/` versiona só fonte/configs/lock (sem `node_modules` nem `dist`, já ignorados no projeto original); build via `make browser-build`.
-- Dependências npm do `web_fetch` (`@mozilla/readability`, `linkedom`, `turndown`, `unpdf`) entram no `package.json` do `pi-claude`; `npm install --omit=dev` gera `node_modules` local (ignorado) e `package-lock.json`.
+- Dependências npm do `web_fetch` (`@mozilla/readability`, `linkedom`, `turndown`, `unpdf`) entram no `package.json` do `pi-code-harness`; `npm install --omit=dev` gera `node_modules` local (ignorado) e `package-lock.json`.
 
 ## Requisitos
 - R1: copiar `ask-user-question.ts`, `browser-relay.ts`, `quota.ts`, `web-fetch.ts`, `subagents/` e `browser/` para o pacote → Tarefa 1
@@ -24,7 +24,7 @@ Vendorizar no `pi-claude` as extensões `ask_user_question`, `browser-relay`, `q
 - R6: Makefile/scripts rodando o pacote inteiro (`-e "$ROOT"`), alvos `deps`/`browser-build`, smoke carregando o pacote completo → Tarefa 4
 - R7: testes unitários (harness + copiados + perfis unificados) e benchmark A/B reexecutado → Tarefa 5
 - R8: documentação/README atualizados com extensões, dependências, browser e uso → Tarefa 5
-- R9: superfície voltada ao modelo das extensões vendorizadas adaptada ao padrão Claude Code (descrições/manuais/guidelines nos mesmos moldes do harness) → Tarefa 3
+- R9: superfície voltada ao modelo das extensões vendorizadas adaptada ao padrão pi-code (descrições/manuais/guidelines nos mesmos moldes do harness) → Tarefa 3
 
 ## Contexto e achados
 - `agents-config/pi/extensions/quota.ts` importa `../lib/quota.ts`; `web-fetch.ts` importa `@mozilla/readability`, `linkedom`, `turndown` (e `unpdf` para PDFs).
@@ -40,7 +40,7 @@ Vendorizar no `pi-claude` as extensões `ask_user_question`, `browser-relay`, `q
 - `pi/extensions/web-fetch.ts` carrega sem erro com as deps instaladas → smoke com `-e "$ROOT"` → Tarefa 4/5
 - `pi/subagents/index.ts` encontra `guard.ts`, `web-fetch.ts` e os 4 perfis unificados → teste de perfis + smoke → Tarefa 3/5
 - Remoção da tool `agent`: prompt não referencia mais `agent` como tool própria (só `subagent`), testes atualizados → Tarefa 3
-- Descrições/promptSnippets/guidelines de `ask_user_question`, `web_fetch`, `browser_*`, `subagent`, `subagent_message`, `subagents_list` e `ask_question` seguem o padrão Claude Code (inglês, prescritivo, com restrições de uso) e aparecem nos manuais do prompt; sem instruções legadas em português voltadas ao modelo → Tarefa 3
+- Descrições/promptSnippets/guidelines de `ask_user_question`, `web_fetch`, `browser_*`, `subagent`, `subagent_message`, `subagents_list` e `ask_question` seguem o padrão pi-code (inglês, prescritivo, com restrições de uso) e aparecem nos manuais do prompt; sem instruções legadas em português voltadas ao modelo → Tarefa 3
 - Subagente filho continua com guard/web-fetch e perfil correto; `fork` herda sessão → teste/inspeção estática → Tarefa 3/5
 - `browser/` builda com `make browser-build` e `browser-relay` registra `browser_*` sem conflito de porta no carregamento → Tarefa 2/4/5
 - `make pi` em agent-dir isolado carrega o pacote inteiro sem depender de pacotes globais → smoke/Makefile → Tarefa 4/5
@@ -65,14 +65,14 @@ Vendorizar no `pi-claude` as extensões `ask_user_question`, `browser-relay`, `q
 - [x] Ajustar `scripts.test` para incluir testes copiados (`tests/*.test.ts pi/lib/*.test.ts pi/subagents/*.test.ts`)
 - [x] Verificar: `node --test tests/prompt.test.ts pi/lib/guard-rules.test.ts pi/subagents/config.test.ts` → passam
 
-### Tarefa 3: Unificar subagentes e adaptar superfície ao padrão Claude Code
-**Arquivos:** remover `src/agents.ts`, `src/agents-core.ts`; modificar `src/index.ts`, `src/prompt.ts`, `src/constants.ts`, `resources/prompts/claude-system.md`, `tests/prompt.test.ts`, `tests/skills-agents.test.ts`; adaptar descrições/promptSnippets/guidelines em `pi/extensions/{ask-user-question,web-fetch,browser-relay}.ts`, `pi/subagents/index.ts` e `pi/subagents/subagent-done.ts`; criar `tests/unified-agents.test.ts`
+### Tarefa 3: Unificar subagentes e adaptar superfície ao padrão pi-code
+**Arquivos:** remover `src/agents.ts`, `src/agents-core.ts`; modificar `src/index.ts`, `src/prompt.ts`, `src/constants.ts`, `resources/prompts/pi-code-system.md`, `tests/prompt.test.ts`, `tests/skills-agents.test.ts`; adaptar descrições/promptSnippets/guidelines em `pi/extensions/{ask-user-question,web-fetch,browser-relay}.ts`, `pi/subagents/index.ts` e `pi/subagents/subagent-done.ts`; criar `tests/unified-agents.test.ts`
 **Consome:** `pi/agents/*.md` (Tarefa 1); `pi/subagents` (Tarefa 1)
-**Produz:** prompt com manuais de `subagent`/`subagent_message`/`subagents_list`/`ask_question`/`ask_user_question`/`web_fetch`/`browser_*`; constantes de agentes unificados; nenhum `installAgents` no entrypoint; tools vendorizadas com contrato model-facing estilo Claude Code
+**Produz:** prompt com manuais de `subagent`/`subagent_message`/`subagents_list`/`ask_question`/`ask_user_question`/`web_fetch`/`browser_*`; constantes de agentes unificados; nenhum `installAgents` no entrypoint; tools vendorizadas com contrato model-facing estilo pi-code
 - [x] Remover a tool `agent` e seus módulos/testes específicos; manter `skill`, `bash_background` e deferred tools
 - [x] Adaptar `src/constants.ts`/`reminders.ts` para listar os 4 perfis unificados e os deferred tools
 - [x] Reescrever manual de subagentes no prompt para o schema real do `subagent` (`agent`, `task`, `name`, `model`, `cwd`), async/notificação, `subagent_message`, `subagents_list`, `ask_question` e regras de delegação/verificação
-- [x] Reescrever em inglês/padrão Claude Code as descrições/promptSnippets/guidelines voltadas ao modelo das extensões vendorizadas (`subagent`, `subagent_message`, `subagents_list`, `ask_user_question`, `web_fetch`, `browser_*`, `ask_question`) e adicionar seus manuais ao `claude-system.md`; manter em português apenas UI/comandos/notas ao usuário (`/cota`, status, mensagens de erro humanas)
+- [x] Reescrever em inglês/padrão pi-code as descrições/promptSnippets/guidelines voltadas ao modelo das extensões vendorizadas (`subagent`, `subagent_message`, `subagents_list`, `ask_user_question`, `web_fetch`, `browser_*`, `ask_question`) e adicionar seus manuais ao `pi-code-system.md`; manter em português apenas UI/comandos/notas ao usuário (`/cota`, status, mensagens de erro humanas)
 - [x] Mencionar `ask_user_question`, `web_fetch`, `browser_*` quando disponíveis e `/cota`/quota no README (não no prompt do modelo onde não precisa)
 - [x] Teste: `tests/unified-agents.test.ts` lê `pi/agents/*.md` e verifica nomes, `fork` com `session-mode: fork`, tools read-only de Explore/Plan; `tests/prompt.test.ts` não referencia `agent` próprio, contém `subagent` e os manuais das tools integradas
 - [x] Verificar: `node --test tests/prompt.test.ts tests/unified-agents.test.ts tests/skills-agents.test.ts` → passam
@@ -87,7 +87,7 @@ Vendorizar no `pi-claude` as extensões `ask_user_question`, `browser-relay`, `q
 - [x] Verificar: `bash scripts/smoke.sh` → exit 0 sem erros de extensão; `make pi PI_ARGS='--help'` → flag do harness listada
 
 ### Tarefa 5: Validação, benchmark e documentação
-**Arquivos:** modificar `README.md`, `docs/benchmark.md`; atualizar `.pi/plans/2026-12-20-pi-claude-harness.md` (referência) se necessário
+**Arquivos:** modificar `README.md`, `docs/benchmark.md`; atualizar `.pi/plans/2026-12-20-pi-code-harness.md` (referência) se necessário
 **Consome:** tarefas 1–4
 **Produz:** testes completos passando, benchmark reexecutado, README com extensões/browser/deps
 - [x] Rodar `node --test tests/*.test.ts pi/lib/*.test.ts pi/subagents/*.test.ts` → todos passam (65/65)
@@ -103,8 +103,8 @@ Vendorizar no `pi-claude` as extensões `ask_user_question`, `browser-relay`, `q
 - `pi/agents/{Explore,Plan,general-purpose,fork}.md` — perfis unificados
 - `browser/**` — extensão Chrome MV3 (fonte/configs/lock; sem node_modules/dist)
 - `package.json`, `package-lock.json` — manifest de extensões e deps do web-fetch
-- `src/index.ts`, `src/prompt.ts`, `src/constants.ts`, `resources/prompts/claude-system.md` — remoção da tool agent e novos manuais
-- `pi/extensions/{ask-user-question,web-fetch,browser-relay}.ts`, `pi/subagents/{index,subagent-done}.ts` — descrições/promptSnippets/guidelines adaptadas ao padrão Claude Code
+- `src/index.ts`, `src/prompt.ts`, `src/constants.ts`, `resources/prompts/pi-code-system.md` — remoção da tool agent e novos manuais
+- `pi/extensions/{ask-user-question,web-fetch,browser-relay}.ts`, `pi/subagents/{index,subagent-done}.ts` — descrições/promptSnippets/guidelines adaptadas ao padrão pi-code
 - `src/agents.ts`, `src/agents-core.ts` — remover
 - `tests/{prompt,skills-agents,load}.test.ts`, `tests/unified-agents.test.ts` — testes atualizados
 - `Makefile`, `scripts/{smoke,benchmark}.sh` — carregar pacote completo e deps/browser
@@ -119,7 +119,7 @@ Vendorizar no `pi-claude` as extensões `ask_user_question`, `browser-relay`, `q
 ## Decisões
 - 2026-12-20 — integrar via cópia vendorizada em `pi/` (não referenciar `agents-config` externo) — portabilidade e isolamento
 - 2026-12-20 — unificar no `subagents` existente (remover tool `agent` própria) — escolha do usuário: “pegar o melhor dos dois e juntar em um só”
-- 2026-12-20 — adaptar toda a superfície model-facing das extensões vendorizadas ao padrão Claude Code (prompt/descrições/guidelines em inglês prescritivo), mantendo código/UI/comandos em português — direção do usuário na aprovação
+- 2026-12-20 — adaptar toda a superfície model-facing das extensões vendorizadas ao padrão pi-code (prompt/descrições/guidelines em inglês prescritivo), mantendo código/UI/comandos em português — direção do usuário na aprovação
 - 2026-12-20 — `browser/` sem `node_modules`/`dist` — build reproduzível via `make browser-build`
 - 2026-12-20 — carregar o pacote pelo diretório (`-e "$ROOT"`) — inclui todas as extensões/skills/prompts do manifesto
 - 2026-12-20 — plano aprovado, mas execução adiada pelo usuário — não editar código até novo pedido
@@ -128,7 +128,7 @@ Vendorizar no `pi-claude` as extensões `ask_user_question`, `browser-relay`, `q
 - 2026-12-20 — `quota` só consulta rede no `session_start` quando há UI; headless/benchmark não atrasam e `/cota` consulta sob demanda
 - 2026-12-20 — perfis unificados sem `model`/`thinking` fixos (herdam a configuração do agent dir) e `auto-exit: true`; `general-purpose` delega para `Explore`/`Plan`; `fork` usa `session-mode: fork`; `skill`/`tool_search` ficaram fora dos perfis filhos (filho roda `--no-extensions` e só carrega extensões de tool conhecidas)
 - 2026-12-20 — `prompt-snippets.ts`/`snippets/` do `agents-config` ficaram fora (não faziam parte dos requisitos)
-- 2026-12-20 — `browser-relay` passou a expor `promptSnippet` e guidelines; `web-fetch` ganhou guidelines; descrições de `subagent`/`subagents_list` adaptadas ao schema real; `checklist` de UI/comandos em português mantido
+- 2026-12-20 — nomenclatura renomeada para `pi-code` em todo o harness (pacote, prompt, flags, entries, seções e diretórios `.pi/`), sem fallback para o diretório legado de outra ferramenta — pedido do usuário
 
 ## Erros
 | Erro | Tentativa | Resolução |

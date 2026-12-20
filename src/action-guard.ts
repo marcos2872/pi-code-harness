@@ -1,7 +1,16 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { classifyAction } from "./action-guard-core.ts";
 
 const SHELL_TOOLS = new Set(["bash", "powershell", "bash_background"]);
+const SESSION_ENTRY = "pi-code.action-guard";
+const PROJECT_CONFIG = join(".pi", "action-guard.json");
+const CHOICE_ALLOW = "Sim, executar agora";
+const CHOICE_DENY = "Não";
+const CHOICE_ALLOW_SESSION = "Sim, e não perguntar mais nesta sessão";
+const CHOICE_ALLOW_PROJECT = "Sim, e não perguntar mais neste projeto";
+const CHOICES = [CHOICE_ALLOW, CHOICE_DENY, CHOICE_ALLOW_SESSION, CHOICE_ALLOW_PROJECT];
 
 const RISK_DESCRIPTIONS: Record<string, string> = {
   "git push": "enviar commits para um repositório remoto (git push)",
@@ -21,13 +30,55 @@ function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 3)}...` : text;
 }
 
+function projectConfigPath(cwd: string): string {
+  return join(cwd, PROJECT_CONFIG);
+}
+
+function projectSkipEnabled(cwd: string): boolean {
+  try {
+    const raw = JSON.parse(readFileSync(projectConfigPath(cwd), "utf8")) as { skipConfirmation?: unknown };
+    return raw?.skipConfirmation === true;
+  } catch {
+    return false;
+  }
+}
+
+function enableProjectSkip(cwd: string): string {
+  const path = projectConfigPath(cwd);
+  let current: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) current = parsed as Record<string, unknown>;
+  } catch {}
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify({ ...current, skipConfirmation: true }, null, 2) + "\n", "utf8");
+  return path;
+}
+
 export function installActionGuard(pi: ExtensionAPI): void {
+  let skipSession = false;
+
+  const restore = (ctx: ExtensionContext) => {
+    skipSession = false;
+    for (const entry of ctx.sessionManager?.getBranch?.() ?? []) {
+      if (entry.type === "custom" && (entry as any).customType === SESSION_ENTRY) {
+        skipSession = (entry as any).data?.skipConfirmation === true;
+      }
+    }
+  };
+
+  pi.on("session_start", (_event, ctx) => restore(ctx));
+  pi.on("session_tree", (_event, ctx) => restore(ctx));
+
   pi.on("tool_call", async (event, ctx) => {
     if (!SHELL_TOOLS.has(event.toolName)) return undefined;
     const input = event.input as { command?: unknown };
     if (typeof input.command !== "string") return undefined;
     const classification = classifyAction(input.command);
     if (classification.action === "allow") return undefined;
+
+    const cwd = ctx.cwd ?? process.cwd();
+    if (skipSession || projectSkipEnabled(cwd)) return undefined;
 
     const reason = classification.reason ?? "risky action";
     if (!ctx.hasUI) {
@@ -40,19 +91,29 @@ export function installActionGuard(pi: ExtensionAPI): void {
 
     const friendly = RISK_DESCRIPTIONS[reason] ?? reason;
     const snippet = classification.snippet || reason;
-    const message = [
-      "O agente quer executar uma ação que pode ser difícil de desfazer:",
-      `  ${friendly}`,
+    const title = [
+      "Confirmar ação potencialmente destrutiva?",
       "",
+      `O agente quer: ${friendly}`,
       `Trecho detectado: ${snippet}`,
       "",
       "Comando completo:",
       clip(input.command, 1200),
-      "",
-      "Escolha Sim para permitir esta execução ou Não para cancelar.",
     ].join("\n");
-    const approved = await ctx.ui.confirm("Confirmar ação potencialmente destrutiva?", message);
-    if (!approved) return { block: true, reason: `Blocked by user (${reason}).` };
-    return undefined;
+    const choice = await ctx.ui.select(title, CHOICES);
+
+    if (choice === CHOICE_ALLOW_SESSION) {
+      skipSession = true;
+      pi.appendEntry?.(SESSION_ENTRY, { skipConfirmation: true });
+      ctx.ui.notify?.("Confirmações do action-guard desativadas nesta sessão.", "info");
+      return undefined;
+    }
+    if (choice === CHOICE_ALLOW_PROJECT) {
+      const path = enableProjectSkip(cwd);
+      ctx.ui.notify?.(`Confirmações do action-guard desativadas neste projeto (${path}).`, "info");
+      return undefined;
+    }
+    if (choice === CHOICE_ALLOW) return undefined;
+    return { block: true, reason: `Blocked by user (${reason}).` };
   });
 }

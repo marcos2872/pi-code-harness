@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildClaudePrompt, toolsFromSystemPromptOptions } from "../src/prompt.ts";
+import { buildPiCodePrompt, toolsFromSystemPromptOptions } from "../src/prompt.ts";
 
-test("prompt includes the adapted Claude Code sections", () => {
-  const prompt = buildClaudePrompt({
+test("prompt includes the adapted pi-code sections", () => {
+  const prompt = buildPiCodePrompt({
     tools: [
       { name: "read", snippet: "Read file contents" },
       { name: "bash", snippet: "Execute shell commands" },
@@ -32,10 +32,10 @@ test("prompt includes the adapted Claude Code sections", () => {
   assert.ok(!prompt.includes("{{TOOLS}}"));
 });
 
-test("prompt adapts Claude tool names to Pi tool names", () => {
-  const prompt = buildClaudePrompt();
-  for (const claudeName of ["Bash(", "TodoWrite", "WebFetch", "EnterPlanMode", "TaskUpdate("]) {
-    assert.ok(!prompt.includes(claudeName), `unadapted claude name: ${claudeName}`);
+test("prompt adapts foreign tool names to Pi tool names", () => {
+  const prompt = buildPiCodePrompt();
+  for (const foreignName of ["Bash(", "TodoWrite", "WebFetch", "EnterPlanMode", "TaskUpdate("]) {
+    assert.ok(!prompt.includes(foreignName), `unadapted foreign name: ${foreignName}`);
   }
   for (const piName of ["bash", "edit", "write", "read", "task_update", "skill", "subagent", "subagent_message", "subagents_list", "ask_question", "ask_user_question", "web_fetch", "browser_tabs_context"]) {
     assert.ok(prompt.includes(piName), `missing pi tool name: ${piName}`);
@@ -43,8 +43,8 @@ test("prompt adapts Claude tool names to Pi tool names", () => {
   assert.ok(!prompt.includes("### agent\n"), "legacy agent manual should be gone");
 });
 
-test("prompt includes Claude Code manuals for integrated tools", () => {
-  const prompt = buildClaudePrompt();
+test("prompt includes pi-code manuals for integrated tools", () => {
+  const prompt = buildPiCodePrompt();
   for (const manual of [
     "### subagent\n",
     "### subagent_message\n",
@@ -73,7 +73,7 @@ test("toolsFromSystemPromptOptions hides tools and preserves snippets", () => {
   ]);
 });
 
-test("buildClaudePrompt keeps dollar sequences from tool snippets literal", () => {
-  const prompt = buildClaudePrompt({ tools: [{ name: "x", snippet: "cost $& and $'" }] });
+test("buildPiCodePrompt keeps dollar sequences from tool snippets literal", () => {
+  const prompt = buildPiCodePrompt({ tools: [{ name: "x", snippet: "cost $& and $'" }] });
   assert.ok(prompt.includes("- x: cost $& and $'"));
 });

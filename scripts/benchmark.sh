@@ -89,7 +89,7 @@ PROMPT_C="Inspect the repository and fix parsePort/validateConfig so port values
 
 OUT="$WORK/results.md"
 {
-  echo "# Benchmark harness Pi vs Claude Code-style"
+  echo "# Benchmark Pi padrão vs pi-code (harness)"
   echo
   echo "- Data: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "- Modelo: opencode-go/deepseek-v4.1-flash"

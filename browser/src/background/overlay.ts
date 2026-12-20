@@ -1,5 +1,3 @@
-import { ensureBridge } from "./tools/a11y"
-
 /**
  * Presença visual do agente na aba: borda animada, pílula com a ação em
  * andamento, mouse virtual. O overlay vive no content script (`overlay.ts`).
@@ -98,8 +96,9 @@ export async function idleStatus(tabId: number, text: string): Promise<void> {
 }
 
 /**
- * Mouse virtual: desenha o ponteiro e o clique. Também traz a aba para frente,
- * senão o usuário não tem o que ver.
+ * Mouse virtual: desenha o ponteiro e o clique. Nunca ativa a aba — o input
+ * por CDP funciona em segundo plano com emulação de foco, então o foco do
+ * usuário permanece onde está.
  */
 export async function moveCursor(
   tabId: number,
@@ -108,8 +107,6 @@ export async function moveCursor(
   click = false,
 ): Promise<void> {
   try {
-    await chrome.tabs.update(tabId, { active: true }).catch(() => undefined)
-    await ensureBridge(tabId)
     await chrome.scripting.executeScript({
       target: { tabId, frameIds: [0] },
       func: (px: number, py: number, doClick: boolean) => {

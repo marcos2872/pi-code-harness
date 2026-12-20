@@ -25,7 +25,7 @@ function fakePi() {
 }
 
 test("skill tool resolves SKILL.md by name and appends args", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-skill-"));
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-skill-"));
   try {
     const filePath = join(dir, "SKILL.md");
     writeFileSync(filePath, "---\nname: demo\ndescription: Demo skill\n---\n\n# Demo\nDo the thing.");
@@ -48,7 +48,7 @@ test("skill tool resolves SKILL.md by name and appends args", async () => {
 });
 
 test("runBackgroundCommand runs a command and captures output", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-bg-"));
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-bg-"));
   try {
     const { done } = runBackgroundCommand("printf hello-bg", { cwd: dir, timeoutMs: 5000 });
     const result = await done;
@@ -61,7 +61,7 @@ test("runBackgroundCommand runs a command and captures output", async () => {
 });
 
 test("runBackgroundCommand times out and kills the command", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-bg-timeout-"));
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-bg-timeout-"));
   try {
     const { done } = runBackgroundCommand("sleep 30", { cwd: dir, timeoutMs: 200 });
     const result = await done;
@@ -73,7 +73,7 @@ test("runBackgroundCommand times out and kills the command", async () => {
 });
 
 test("bash_background returns immediately and sends notification on completion", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-claude-bg2-"));
+  const dir = mkdtempSync(join(tmpdir(), "pi-code-bg2-"));
   try {
     const f = fakePi();
     installBackgroundBash(f.pi);

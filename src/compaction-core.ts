@@ -55,7 +55,7 @@ export function extractSummaryText(response: any): string {
     .trim();
 }
 
-export async function compactWithClaudePrompt(
+export async function compactWithPiCodePrompt(
   event: any,
   ctx: any,
   deps: CompactionHookDeps,

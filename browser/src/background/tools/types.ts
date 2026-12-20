@@ -21,10 +21,6 @@ export interface ToolContext {
   hideIndicator: (tabId: number) => Promise<void>
   /** Move o mouse virtual; com `click`, espera a viagem e anima o clique. */
   cursor: (tabId: number, x: number, y: number, options?: { click?: boolean }) => Promise<void>
-  rank?: (
-    query: string,
-    candidates: Array<{ ref: string; role: string; name: string; type?: string }>,
-  ) => Promise<string[] | null>
   ask: (input: {
     kind: "action" | "plan" | "domain"
     tool: string

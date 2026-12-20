@@ -66,7 +66,7 @@ test("general-purpose can delegate to read-only agents; fork inherits context", 
 });
 
 test("bundled profiles are listed in the built prompt manual", () => {
-  const prompt = readFileSync(join(root, "resources", "prompts", "claude-system.md"), "utf8");
+  const prompt = readFileSync(join(root, "resources", "prompts", "pi-code-system.md"), "utf8");
   for (const name of ["Explore", "Plan", "general-purpose", "fork"]) {
     assert.ok(prompt.includes(`\`${name}\``), `prompt manual should mention ${name}`);
   }

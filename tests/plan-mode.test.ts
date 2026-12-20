@@ -87,7 +87,7 @@ test("plan mode denies exit without UI unless auto-approve flag is set", async (
   assert.match(denied.content[0].text, /requires an interactive UI/);
   assert.deepEqual(f.getActive(), ["read", "bash", "grep"]);
 
-  f.setFlags({ "claude-plan-auto-approve": true });
+  f.setFlags({ "pi-code-plan-auto-approve": true });
   const approved = await f.tools.get("exit_plan_mode").execute("3", { plan: "1. X" }, undefined, undefined, c);
   assert.match(approved.content[0].text, /approved/i);
   assert.ok(f.getActive().includes("edit"));
@@ -145,7 +145,7 @@ test("plan mode restores edit/write when session_tree moves to a disabled branch
   const enabledBranch: any[] = [
     {
       type: "custom",
-      customType: "claude-harness.plan-mode",
+      customType: "pi-code.plan-mode",
       data: { enabled: true, plan: "", toolsBefore: ["read", "bash", "edit", "write", "grep"] },
     },
   ];
@@ -159,7 +159,7 @@ test("plan mode restores edit/write when session_tree moves to a disabled branch
     getBranch: () => [
       {
         type: "custom",
-        customType: "claude-harness.plan-mode",
+        customType: "pi-code.plan-mode",
         data: { enabled: false },
       },
     ],

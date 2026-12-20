@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCompactionPrompt, compactWithClaudePrompt, extractSummaryText } from "../src/compaction-core.ts";
+import { buildCompactionPrompt, compactWithPiCodePrompt, extractSummaryText } from "../src/compaction-core.ts";
 
-test("buildCompactionPrompt contains the nine Claude Code sections and preservation rules", () => {
+test("buildCompactionPrompt contains the nine pi-code sections and preservation rules", () => {
   const prompt = buildCompactionPrompt({
     conversationText: "[User]: fix bug\n[Assistant]: done",
     previousSummary: "PREV_SUMMARY_MARKER",
@@ -28,7 +28,7 @@ test("extractSummaryText joins text blocks", () => {
   assert.equal(extractSummaryText({}), "");
 });
 
-test("compactWithClaudePrompt builds compaction and falls back undefined on error/empty", async () => {
+test("compactWithPiCodePrompt builds compaction and falls back undefined on error/empty", async () => {
   const deps = {
     convertToLlm: (x: any[]) => x,
     serializeConversation: (x: any[]) => x.map((m) => m.text).join("\n"),
@@ -54,7 +54,7 @@ test("compactWithClaudePrompt builds compaction and falls back undefined on erro
       },
     },
   };
-  const result = await compactWithClaudePrompt(event, ctxOk, deps);
+  const result = await compactWithPiCodePrompt(event, ctxOk, deps);
   assert.equal(result.compaction.summary, "§1 Summary text");
   assert.equal(result.compaction.firstKeptEntryId, "e4");
   assert.equal(result.compaction.tokensBefore, 1200);
@@ -67,10 +67,10 @@ test("compactWithClaudePrompt builds compaction and falls back undefined on erro
     model: { provider: "p", id: "m" },
     modelRegistry: { complete: async () => { throw new Error("boom"); } },
   };
-  assert.equal(await compactWithClaudePrompt(event, ctxFail, deps), undefined);
+  assert.equal(await compactWithPiCodePrompt(event, ctxFail, deps), undefined);
   const ctxEmpty: any = {
     model: { provider: "p", id: "m" },
     modelRegistry: { complete: async () => ({ content: [] }) },
   };
-  assert.equal(await compactWithClaudePrompt(event, ctxEmpty, deps), undefined);
+  assert.equal(await compactWithPiCodePrompt(event, ctxEmpty, deps), undefined);
 });

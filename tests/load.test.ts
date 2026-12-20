@@ -13,7 +13,7 @@ test("package manifest references existing resources", () => {
     "src/index.ts",
     "skills",
     "prompts",
-    "resources/prompts/claude-system.md",
+    "resources/prompts/pi-code-system.md",
     "pi/extensions/ask-user-question.ts",
     "pi/extensions/browser-relay.ts",
     "pi/extensions/guard.ts",
@@ -32,7 +32,7 @@ test("package manifest references existing resources", () => {
 });
 
 test("pi loads the harness package in an isolated agent dir", () => {
-  const agent = mkdtempSync(join(tmpdir(), "pi-claude-load-"));
+  const agent = mkdtempSync(join(tmpdir(), "pi-code-load-"));
   try {
     const pi = process.env.PI_BIN || "pi";
     const res = spawnSync(pi, ["--agent-dir", agent, "-e", root, "--help"], {
@@ -40,7 +40,7 @@ test("pi loads the harness package in an isolated agent dir", () => {
       timeout: 30_000,
     });
     assert.equal(res.status, 0, `pi --help failed: ${res.stderr}`);
-    assert.match(res.stdout, /--claude-plan-auto-approve/);
+    assert.match(res.stdout, /--pi-code-plan-auto-approve/);
     assert.doesNotMatch(res.stderr, /Failed to load extension|extension.*failed/i);
   } finally {
     rmSync(agent, { recursive: true, force: true });

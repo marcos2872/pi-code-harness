@@ -1,4 +1,5 @@
 import { activateTab } from "./focus"
+import { waitForLoad } from "./wait"
 import { t } from "../shared/i18n/runtime"
 
 interface GroupRecord {
@@ -234,7 +235,7 @@ export class TabGroups {
 
   /** Sessão dona de um grupo, ou `null` se o grupo não é gerenciado. */
   async sessionOfGroup(groupId: number): Promise<string | null> {
-    const records = await this.load(true);
+    const records = await this.load();
     const record = records.find((item) => item.groupId === groupId);
     if (!record) return null;
     try {
@@ -284,16 +285,18 @@ export class TabGroups {
     return records.find((record) => record.sessionID === sessionID) ?? null;
   }
 
-  async list(sessionID: string): Promise<GroupTab[]> {
+  async snapshot(sessionID: string): Promise<{ groupId: number | null; tabs: GroupTab[]; mainTabId: number | null }> {
     const record = await this.get(sessionID);
-    if (!record) return [];
+    if (!record) return { groupId: null, tabs: [], mainTabId: null };
     try {
       await chrome.tabGroups.get(record.groupId);
     } catch {
-      return [];
+      return { groupId: null, tabs: [], mainTabId: null };
     }
-    const tabs = await chrome.tabs.query({ groupId: record.groupId });
-    return tabs
+    const raw = await chrome.tabs
+      .query({ groupId: record.groupId })
+      .catch(() => [] as chrome.tabs.Tab[]);
+    const tabs = raw
       .filter((tab) => tab.id !== undefined)
       .map((tab) => ({
         id: tab.id as number,
@@ -301,6 +304,14 @@ export class TabGroups {
         url: tab.url ?? tab.pendingUrl ?? "",
         active: tab.active,
       }));
+    const mainTabId = tabs.some((tab) => tab.id === record.mainTabId)
+      ? record.mainTabId
+      : (tabs.find((tab) => tab.id !== undefined)?.id ?? null);
+    return { groupId: record.groupId, tabs, mainTabId };
+  }
+
+  async list(sessionID: string): Promise<GroupTab[]> {
+    return (await this.snapshot(sessionID)).tabs;
   }
 
   async resolveTab(
@@ -308,28 +319,41 @@ export class TabGroups {
     requested?: number,
   ): Promise<{ tabId: number; groupId: number }> {
     const record = await this.get(sessionID);
-    const groupId = record ? await this.groupOf(sessionID) : null;
-    if (!record || groupId === null) {
+    if (!record) {
       throw new Error(
         requested === undefined
           ? noTabMessage()
           : t("group.tabNotInSession", { tabId: requested }),
       );
     }
-    await this.expandGroup(groupId);
-    const tabs = await chrome.tabs.query({ groupId });
+    let group: chrome.tabGroups.TabGroup;
+    try {
+      group = await chrome.tabGroups.get(record.groupId);
+    } catch {
+      throw new Error(
+        requested === undefined
+          ? noTabMessage()
+          : t("group.tabNotInSession", { tabId: requested }),
+      );
+    }
+    if (group.collapsed) {
+      await chrome.tabGroups
+        .update(record.groupId, { collapsed: false })
+        .catch(() => undefined);
+    }
+    const tabs = await chrome.tabs.query({ groupId: record.groupId });
     if (requested !== undefined) {
       const match = tabs.find((tab) => tab.id === requested);
       if (!match) {
         throw new Error(t("group.tabNotInGroup", { tabId: requested }));
       }
-      return { tabId: requested, groupId };
+      return { tabId: requested, groupId: record.groupId };
     }
     const main =
       tabs.find((tab) => tab.id === record.mainTabId) ??
       tabs.find((tab) => tab.id !== undefined);
     if (!main?.id) throw new Error(t("group.empty"));
-    return { tabId: main.id, groupId };
+    return { tabId: main.id, groupId: record.groupId };
   }
 
   async addTab(
@@ -465,6 +489,9 @@ export class TabGroups {
         });
         if (created.id === undefined) throw new Error(t("group.createTabFailed"));
         await this.createGroupLocked(sessionID, created.id);
+        if (url !== "about:blank") {
+          await waitForLoad(created.id, { previousUrl: "about:blank" }).catch(() => undefined);
+        }
         if (active) await activateTab(created.id, "open session tab");
         return created.id;
       }
@@ -480,6 +507,9 @@ export class TabGroups {
         (isBlankUrl(mainUrl) || sameBaseUrl(mainUrl, url))
       ) {
         await chrome.tabs.update(main.id, { url });
+        if (url !== "about:blank") {
+          await waitForLoad(main.id, { previousUrl: mainUrl ?? "" }).catch(() => undefined);
+        }
         if (active) await activateTab(main.id, "open session tab");
         return main.id;
       }
@@ -494,6 +524,9 @@ export class TabGroups {
       });
       if (tab.id === undefined) throw new Error(t("group.createTabFailed"));
       await chrome.tabs.group({ tabIds: [tab.id], groupId: current.groupId });
+      if (url !== "about:blank") {
+        await waitForLoad(tab.id, { previousUrl: "about:blank" }).catch(() => undefined);
+      }
       if (!tabs.some((item) => item.id === current.mainTabId)) {
         current.mainTabId = tab.id;
         await this.save();
@@ -562,7 +595,7 @@ export class TabGroups {
   }
 
   async groupOf(sessionID: string): Promise<number | null> {
-    const records = await this.load(true);
+    const records = await this.load();
     const record = records.find((item) => item.sessionID === sessionID);
     if (!record || !Number.isFinite(record.groupId)) return null;
     try {

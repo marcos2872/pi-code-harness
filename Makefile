@@ -2,6 +2,9 @@ ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 PI ?= pi
 GLOBAL_AGENT_DIR ?= $(HOME)/.pi/agent
 ISO_AGENT_DIR ?= $(ROOT)/.pi/pi-isolated
+XDG_DATA_HOME ?= $(HOME)/.local/share
+SYNC_DIR ?= $(XDG_DATA_HOME)/pi-code-harness
+SYNC_AGENT_DIR ?= $(GLOBAL_AGENT_DIR)
 DEPS_STAMP := node_modules/.package-lock.json
 PI_FLAGS ?= --no-approve
 PI_ARGS ?=
@@ -12,7 +15,7 @@ PROVIDER ?=
 MODEL ?=
 THINKING ?=
 
-.PHONY: iso auth-refresh pi run models test smoke benchmark clean-iso deps browser-build
+.PHONY: iso auth-refresh pi run models test smoke benchmark clean-iso deps browser-build sync sync-local
 
 iso:
 	@mkdir -p "$(ISO_AGENT_DIR)"
@@ -62,6 +65,12 @@ smoke: deps
 
 benchmark: deps
 	bash scripts/benchmark.sh
+
+sync:
+	PI="$(PI)" ROOT="$(ROOT)" AGENT_DIR="$(SYNC_AGENT_DIR)" SYNC_DIR="$(SYNC_DIR)" bash scripts/sync.sh copy
+
+sync-local: deps
+	PI="$(PI)" ROOT="$(ROOT)" AGENT_DIR="$(SYNC_AGENT_DIR)" SYNC_DIR="$(SYNC_DIR)" bash scripts/sync.sh local
 
 clean-iso:
 	rm -rf "$(ISO_AGENT_DIR)"

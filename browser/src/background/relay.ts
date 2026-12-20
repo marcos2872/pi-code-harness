@@ -19,35 +19,40 @@ interface RelayEndpoint {
  * extensão.
  */
 async function resolveRelayEndpoint(): Promise<RelayEndpoint> {
-  let best: { url: string; version: number; port: number; workspace?: string } | null = null
-  for (const port of CANDIDATE_PORTS) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/health`, {
-        signal: AbortSignal.timeout(700),
-        cache: "no-store",
-      })
-      if (!response.ok) continue
-      const data = (await response.json()) as {
-        connected?: boolean
-        version?: number
-        workspace?: string
-      }
-      if (!data || typeof data !== "object" || !("connected" in data)) continue
-      const version = typeof data.version === "number" ? data.version : 0
-      if (
-        !best ||
-        version > best.version ||
-        (version === best.version && port > best.port)
-      ) {
-        best = {
+  const probes = await Promise.all(
+    CANDIDATE_PORTS.map(async (port) => {
+      try {
+        const response = await fetch(`http://127.0.0.1:${port}/health`, {
+          signal: AbortSignal.timeout(700),
+          cache: "no-store",
+        })
+        if (!response.ok) return null
+        const data = (await response.json()) as {
+          connected?: boolean
+          version?: number
+          workspace?: string
+        }
+        if (!data || typeof data !== "object" || !("connected" in data)) return null
+        return {
           url: `ws://127.0.0.1:${port}`,
-          version,
+          version: typeof data.version === "number" ? data.version : 0,
           port,
           workspace: typeof data.workspace === "string" ? data.workspace : undefined,
         }
+      } catch {
+        return null
       }
-    } catch {
-      // porta sem o relay novo; tenta a próxima
+    }),
+  )
+  let best: { url: string; version: number; port: number; workspace?: string } | null = null
+  for (const candidate of probes) {
+    if (!candidate) continue
+    if (
+      !best ||
+      candidate.version > best.version ||
+      (candidate.version === best.version && candidate.port > best.port)
+    ) {
+      best = candidate
     }
   }
   return best ? { url: best.url, workspace: best.workspace } : { url: RELAY_URL }
@@ -98,8 +103,17 @@ export class RelayClient {
       return
     }
     this.socket = socket
+    const connectTimer = setTimeout(() => {
+      if (this.socket !== socket || socket.readyState !== WebSocket.CONNECTING) return
+      try {
+        socket.close()
+      } catch {
+        // ignore
+      }
+    }, 5_000)
 
     socket.addEventListener("open", () => {
+      clearTimeout(connectTimer)
       this.attempts = 0
       const hello: RelayOutbound = {
         type: "hello",
@@ -153,6 +167,7 @@ export class RelayClient {
     })
 
     socket.addEventListener("close", (event) => {
+      clearTimeout(connectTimer)
       if (this.socket !== socket) return
       this.socket = null
       this.stopWatchdog()
@@ -174,6 +189,7 @@ export class RelayClient {
     })
 
     socket.addEventListener("error", () => {
+      clearTimeout(connectTimer)
       if (this.socket !== socket) return
       this.setState({
         connected: false,

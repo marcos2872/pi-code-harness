@@ -42,6 +42,13 @@ interface GifFrame {
 
 const MAX_WIDTH = 800
 
+function base64ToBlob(data: string, mime: string): Blob {
+  const binary = atob(data)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return new Blob([bytes], { type: mime })
+}
+
 function drawLabel(context: CanvasRenderingContext2D, label: string, width: number, height: number): void {
   const text = label.slice(0, 60)
   context.save()
@@ -72,8 +79,7 @@ async function encodeGif(
   let height = 0
   try {
     for (const frame of frames) {
-      const response = await fetch(`data:image/png;base64,${frame.data}`)
-      const bitmap = await createImageBitmap(await response.blob())
+      const bitmap = await createImageBitmap(base64ToBlob(frame.data, "image/png"))
       bitmaps.push(bitmap)
       if (width === 0) {
         const scale = Math.min(1, MAX_WIDTH / bitmap.width)

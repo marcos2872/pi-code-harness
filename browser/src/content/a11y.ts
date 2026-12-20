@@ -69,6 +69,72 @@ const INTERACTIVE_ROLES = new Set([
   "spinbutton",
 ])
 
+const FIND_ROLES = new Set([
+  ...INTERACTIVE_ROLES,
+  "heading",
+  "label",
+  "image",
+  "option",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "treeitem",
+  "gridcell",
+  "cell",
+  "dialog",
+])
+
+const TEXT_ROLES = new Set([
+  ...INTERACTIVE_ROLES,
+  "heading",
+  "label",
+  "image",
+  "option",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "treeitem",
+  "cell",
+  "dialog",
+])
+
+const TEXT_TAGS = new Set([
+  "p",
+  "span",
+  "strong",
+  "em",
+  "b",
+  "i",
+  "u",
+  "s",
+  "small",
+  "mark",
+  "time",
+  "code",
+  "pre",
+  "blockquote",
+  "figcaption",
+  "dt",
+  "dd",
+  "li",
+  "td",
+  "th",
+  "address",
+  "cite",
+  "q",
+  "abbr",
+  "kbd",
+  "samp",
+  "var",
+  "sub",
+  "sup",
+  "button",
+  "a",
+  "label",
+  "option",
+  "summary",
+  "legend",
+  "caption",
+])
+
 const SKIP_TAGS = new Set(["script", "style", "noscript", "meta", "link", "head", "template"])
 
 function roleOf(element: Element): string {
@@ -77,6 +143,7 @@ function roleOf(element: Element): string {
   const tag = element.tagName.toLowerCase()
   if (tag === "input") {
     const type = (element.getAttribute("type") ?? "text").toLowerCase()
+    if (type === "hidden") return "generic"
     if (type === "submit" || type === "button" || type === "reset" || type === "file") return "button"
     if (type === "checkbox") return "checkbox"
     if (type === "radio") return "radio"
@@ -110,14 +177,36 @@ function textOf(element: Element): string {
   return (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 160)
 }
 
-function labelFor(element: Element): string {
-  const id = element.getAttribute("id")
-  if (!id) return ""
-  const label = document.querySelector(`label[for="${CSS.escape(id)}"]`)
-  return label ? textOf(label) : ""
+function directText(element: Element): string {
+  let text = ""
+  for (const node of Array.from(element.childNodes)) {
+    if (node.nodeType === Node.TEXT_NODE) text += node.textContent ?? ""
+  }
+  return text.replace(/\s+/g, " ").trim().slice(0, 160)
 }
 
-function accessibleName(element: Element): string {
+function labelFor(element: Element): string {
+  const labels = (element as HTMLInputElement).labels
+  if (labels && labels.length > 0) {
+    const text = textOf(labels[0])
+    if (text) return text
+  }
+  const closest = element.closest("label")
+  if (closest) {
+    const text = textOf(closest)
+    if (text) return text
+  }
+  const id = element.getAttribute("id")
+  if (!id) return ""
+  try {
+    const label = document.querySelector(`label[for="${CSS.escape(id)}"]`)
+    return label ? textOf(label) : ""
+  } catch {
+    return ""
+  }
+}
+
+function accessibleName(element: Element, role: string): string {
   const aria = element.getAttribute("aria-label")
   if (aria?.trim()) return aria.trim().slice(0, 160)
   const labelledBy = element.getAttribute("aria-labelledby")
@@ -133,6 +222,7 @@ function accessibleName(element: Element): string {
   const tag = element.tagName.toLowerCase()
   if (tag === "img") return (element.getAttribute("alt") ?? "").slice(0, 160)
   if (tag === "input" || tag === "textarea" || tag === "select") {
+    const type = (element.getAttribute("type") ?? "text").toLowerCase()
     if (isSensitive(element)) {
       const hint =
         labelFor(element) ||
@@ -141,33 +231,71 @@ function accessibleName(element: Element): string {
         ""
       return hint ? `${hint} [value redacted]` : "[value redacted]"
     }
-    const value = (element as HTMLInputElement).value
-    const placeholder = element.getAttribute("placeholder")
     const label = labelFor(element)
     if (label) return label.slice(0, 160)
-    if (placeholder) return placeholder.slice(0, 160)
-    if (value && tag !== "select") return String(value).slice(0, 80)
+    const placeholder = element.getAttribute("placeholder")
+    if (placeholder?.trim()) return placeholder.trim().slice(0, 160)
     if (tag === "select") {
       const select = element as HTMLSelectElement
       return (select.selectedOptions[0]?.textContent ?? "").trim().slice(0, 160)
     }
+    if (tag === "input") {
+      const input = element as HTMLInputElement
+      if (type === "file") {
+        return (element.getAttribute("title")?.trim() || "file").slice(0, 160)
+      }
+      if (type === "submit" || type === "button" || type === "reset") {
+        if (input.value) return input.value.slice(0, 160)
+        if (type === "submit") return "Submit"
+        if (type === "reset") return "Reset"
+      }
+      if (type === "checkbox" || type === "radio") {
+        const title = element.getAttribute("title")
+        if (title?.trim()) return title.trim().slice(0, 160)
+        if (input.value && input.value !== "on") return input.value.slice(0, 80)
+        return ""
+      }
+      if (input.value) return String(input.value).slice(0, 80)
+    }
+    if (tag === "textarea") {
+      const value = (element as HTMLTextAreaElement).value
+      if (value) return String(value).slice(0, 80)
+    }
   }
   const title = element.getAttribute("title")
   if (title?.trim()) return title.trim().slice(0, 160)
-  const text = textOf(element)
-  if (text) return text
+  if (TEXT_ROLES.has(role) || TEXT_TAGS.has(tag)) {
+    const text = textOf(element)
+    if (text) return text
+  }
+  if (element.children.length === 0) {
+    const text = textOf(element)
+    if (text) return text
+  } else {
+    const direct = directText(element)
+    if (direct) return direct
+  }
   return ""
 }
 
-function isVisible(element: Element): boolean {
+function styleVisible(element: Element): boolean {
+  const check = (element as HTMLElement).checkVisibility
+  if (typeof check === "function") {
+    return check.call(element, { checkOpacity: true, checkVisibilityCSS: true })
+  }
   let current: Element | null = element
   for (let depth = 0; current && depth < 10; depth += 1) {
     const style = window.getComputedStyle(current)
     if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false
     current = current.parentElement
   }
+  return true
+}
+
+function visibleRect(element: Element): DOMRect | null {
+  if (!styleVisible(element)) return null
   const rect = element.getBoundingClientRect()
-  return rect.width > 0 || rect.height > 0 || element.children.length > 0
+  return rect.width > 0 || rect.height > 0 || element.children.length > 0 ? rect : null
 }
 
 function isInteractive(element: Element, role: string): boolean {
@@ -176,16 +304,6 @@ function isInteractive(element: Element, role: string): boolean {
   if (element.hasAttribute("contenteditable")) return true
   const tabindex = element.getAttribute("tabindex")
   return tabindex !== null && Number(tabindex) >= 0
-}
-
-function rectOf(element: Element) {
-  const rect = element.getBoundingClientRect()
-  return {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
-    width: Math.round(rect.width),
-    height: Math.round(rect.height),
-  }
 }
 
 function install(): void {
@@ -207,21 +325,56 @@ function install(): void {
     return ref
   }
 
-  function describe(element: Element): ElementInfo {
+  function pruneRefs(): void {
+    if (refToElement.size < 5000) return
+    for (const [ref, element] of refToElement) {
+      if (!element.isConnected) refToElement.delete(ref)
+    }
+  }
+
+  function liveElement(ref: string): Element | null {
+    const element = refToElement.get(ref)
+    if (!element || !element.isConnected) return null
+    return element
+  }
+
+  function staleError(ref: string): string {
+    return `Ref ${ref} is stale or not found. Call read_page again.`
+  }
+
+  function describe(element: Element, rect?: DOMRect): ElementInfo {
     const role = roleOf(element)
     const tag = element.tagName.toLowerCase()
+    const box = rect ?? element.getBoundingClientRect()
     const info: ElementInfo = {
       ref: refOf(element),
       role,
-      name: accessibleName(element),
+      name: accessibleName(element, role),
       tag,
-      rect: rectOf(element),
+      rect: {
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+      },
     }
     const type = element.getAttribute("type")
     if (type) info.type = type
     if (element instanceof HTMLInputElement) {
-      if (type === "checkbox" || type === "radio") info.checked = element.checked
-      if (!isSensitive(element) && element.value) info.value = element.value.slice(0, 120)
+      const kind = (type ?? "text").toLowerCase()
+      if (kind === "checkbox" || kind === "radio") info.checked = element.checked
+      if (
+        !isSensitive(element) &&
+        element.value &&
+        kind !== "checkbox" &&
+        kind !== "radio" &&
+        kind !== "file" &&
+        kind !== "button" &&
+        kind !== "submit" &&
+        kind !== "reset"
+      ) {
+        info.value = element.value.slice(0, 120)
+      }
       info.disabled = element.disabled
     }
     if (element instanceof HTMLTextAreaElement) {
@@ -251,94 +404,152 @@ function install(): void {
     if (depth > maxDepth) return
     const tag = node.tagName.toLowerCase()
     if (SKIP_TAGS.has(tag)) return
-    if (!includeHidden && !isVisible(node)) return
+    if (tag === "input" && (node.getAttribute("type") ?? "").toLowerCase() === "hidden") return
+    const rect = includeHidden ? node.getBoundingClientRect() : visibleRect(node)
+    if (rect === null) return
     const role = roleOf(node)
     const interactive = isInteractive(node, role)
     if (filter === "all" || interactive) {
-      const info = describe(node)
+      const info = describe(node, rect)
       collected.push(info)
-      if (filter === "all" || interactive) {
-        const indent = "  ".repeat(Math.min(depth, 12))
-        const bits = [`${indent}[${info.ref}] ${info.role}`]
-        if (info.name) bits.push(`"${info.name.replace(/"/g, '\\"')}"`)
-        if (info.value) bits.push(`= ${JSON.stringify(info.value)}`)
-        if (info.checked !== undefined) bits.push(`(${info.checked ? "checked" : "unchecked"})`)
-        if (info.disabled) bits.push("(disabled)")
-        lines.push(bits.join(" "))
-      }
+      const indent = "  ".repeat(Math.min(depth, 12))
+      const bits = [`${indent}[${info.ref}] ${info.role}`]
+      if (info.name) bits.push(`"${info.name.replace(/"/g, '\\"')}"`)
+      if (info.value) bits.push(`= ${JSON.stringify(info.value)}`)
+      if (info.checked !== undefined) bits.push(`(${info.checked ? "checked" : "unchecked"})`)
+      if (info.disabled) bits.push("(disabled)")
+      lines.push(bits.join(" "))
     }
     for (const child of Array.from(node.children)) {
       walk(child, depth + 1, maxDepth, filter, includeHidden, lines, collected)
     }
   }
 
-  function generate(options: TreeOptions = {}): TreeResult {
-    const filter = options.filter === "interactive" ? "interactive" : "all"
-    const maxDepth = Math.max(1, Math.min(options.depth ?? 12, 30))
-    const includeHidden = options.includeHidden ?? filter === "all"
-    const lines: string[] = []
-    const collected: ElementInfo[] = []
-    let root: Element | null = document.body ?? document.documentElement
-    if (options.refId) {
-      root = refToElement.get(options.refId) ?? null
-      if (!root)
-        return {
-          pageContent: `Ref ${options.refId} not found.`,
-          viewport: viewport(),
-          count: 0,
-          url: location.href,
-        }
-    }
-    if (root) walk(root, 0, maxDepth, filter, includeHidden, lines, collected)
-    const maxChars = Math.max(1000, options.maxChars ?? 50_000)
-    let text = lines.join("\n")
-    if (text.length > maxChars) {
-      const cut = text.lastIndexOf("\n", maxChars)
-      text = text.slice(0, cut > 0 ? cut : maxChars)
-      text += `\n\n[truncado em ${maxChars} de ${lines.join("\n").length} caracteres]`
-    }
-    return { pageContent: text, viewport: viewport(), count: collected.length, url: location.href }
-  }
-
   function viewport() {
     return { width: window.innerWidth, height: window.innerHeight }
   }
 
-  function elements(): ElementInfo[] {
+  function generate(options: TreeOptions = {}): TreeResult {
+    const filter = options.filter === "interactive" ? "interactive" : "all"
+    const maxDepth = Math.max(1, Math.min(options.depth ?? 12, 30))
+    const includeHidden = options.includeHidden ?? false
+    const lines: string[] = []
     const collected: ElementInfo[] = []
+    let root: Element | null = document.body ?? document.documentElement
+    if (options.refId) {
+      const element = liveElement(options.refId)
+      if (!element) {
+        return {
+          pageContent: `Ref ${options.refId} is stale or not found. Call read_page again.`,
+          viewport: viewport(),
+          count: 0,
+          url: location.href,
+        }
+      }
+      root = element
+    }
+    if (root) walk(root, 0, maxDepth, filter, includeHidden, lines, collected)
+    const maxChars = Math.max(1000, options.maxChars ?? 50_000)
+    const joined = lines.join("\n")
+    let text = joined
+    if (text.length > maxChars) {
+      const cut = text.lastIndexOf("\n", maxChars)
+      text = text.slice(0, cut > 0 ? cut : maxChars)
+      text += `\n\n[truncated at ${maxChars} of ${joined.length} characters]`
+    }
+    pruneRefs()
+    return { pageContent: text, viewport: viewport(), count: collected.length, url: location.href }
+  }
+
+  function find(query: string, maxResults = 20): ElementInfo[] {
+    const clean = query.trim()
+    if (!clean) return []
+    const queryLower = clean.toLowerCase()
+    const tokens = queryLower.split(/\s+/).filter(Boolean)
+    const max = Math.max(1, Math.min(Math.trunc(maxResults) || 20, 50))
     const root = document.body ?? document.documentElement
-    if (!root) return collected
-    const visit = (node: Element, depth: number) => {
-      if (depth > 30 || collected.length >= 4000) return
+    if (!root) return []
+    const matches: Array<{ element: Element; score: number }> = []
+    let visited = 0
+    const visit = (node: Element, depth: number): void => {
+      if (depth > 30 || visited >= 20_000) return
+      visited += 1
       const tag = node.tagName.toLowerCase()
       if (SKIP_TAGS.has(tag)) return
-      if (isVisible(node)) collected.push(describe(node))
+      if (tag === "input" && (node.getAttribute("type") ?? "").toLowerCase() === "hidden") return
+      if (!styleVisible(node)) return
+      const role = roleOf(node)
+      const interactive = isInteractive(node, role)
+      if (FIND_ROLES.has(role) || interactive) {
+        const name = accessibleName(node, role)
+        const type = (node.getAttribute("type") ?? "").toLowerCase()
+        const nameLower = name.toLowerCase()
+        const haystack = `${role} ${nameLower} ${tag} ${type}`
+        let score = 0
+        if (nameLower && nameLower === queryLower) score += 10
+        else if (nameLower && nameLower.includes(queryLower)) score += 6
+        if (role.toLowerCase() === queryLower) score += 5
+        for (const token of tokens) {
+          if (nameLower.includes(token)) score += 2
+          else if (haystack.includes(token)) score += 1
+        }
+        if (score > 0 && interactive) score += 1
+        if (score > 0) matches.push({ element: node, score })
+      }
       for (const child of Array.from(node.children)) visit(child, depth + 1)
     }
     visit(root, 0)
-    return collected
+    matches.sort((a, b) => b.score - a.score)
+    const output = matches.slice(0, max).map(({ element }) => describe(element))
+    pruneRefs()
+    return output
   }
 
   function resolve(ref: string): (ElementInfo & { x: number; y: number }) | null {
-    const element = refToElement.get(ref)
+    const element = liveElement(ref)
     if (!element) return null
     element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" as ScrollBehavior })
     const rect = element.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
     return {
-      ...describe(element),
+      ...describe(element, rect),
       x: Math.round(rect.x + rect.width / 2),
       y: Math.round(rect.y + rect.height / 2),
     }
   }
 
+  function parseBoolean(value: string): boolean | null {
+    const lower = value.trim().toLowerCase()
+    if (["true", "1", "checked", "yes", "on"].includes(lower)) return true
+    if (["false", "0", "unchecked", "no", "off", ""].includes(lower)) return false
+    return null
+  }
+
   function setValue(ref: string, value: string): { ok: boolean; error?: string } {
-    const element = refToElement.get(ref)
-    if (!element) return { ok: false, error: `Ref ${ref} not found.` }
+    const element = liveElement(ref)
+    if (!element) return { ok: false, error: staleError(ref) }
     const tag = element.tagName.toLowerCase()
     if (element instanceof HTMLInputElement) {
+      if (element.disabled || element.readOnly) {
+        return { ok: false, error: "Field is disabled or read-only." }
+      }
+      if (element.type === "file") {
+        return { ok: false, error: "Use upload_image to set file inputs." }
+      }
       if (element.type === "checkbox" || element.type === "radio") {
-        const desired = value === "true" || value === "1" || value === "checked"
-        if (element.checked !== desired) element.click()
+        const desired = parseBoolean(value)
+        if (desired === null) {
+          return { ok: false, error: `Invalid boolean value for ${element.type}: ${value}` }
+        }
+        if (element.checked !== desired) {
+          if (element.type === "radio") {
+            element.checked = desired
+            element.dispatchEvent(new Event("input", { bubbles: true }))
+            element.dispatchEvent(new Event("change", { bubbles: true }))
+          } else {
+            element.click()
+          }
+        }
         return { ok: true }
       }
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
@@ -349,6 +560,9 @@ function install(): void {
       return { ok: true }
     }
     if (element instanceof HTMLTextAreaElement) {
+      if (element.disabled || element.readOnly) {
+        return { ok: false, error: "Field is disabled or read-only." }
+      }
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set
       element.focus()
       setter?.call(element, value)
@@ -357,6 +571,7 @@ function install(): void {
       return { ok: true }
     }
     if (element instanceof HTMLSelectElement) {
+      if (element.disabled) return { ok: false, error: "Field is disabled or read-only." }
       const option = Array.from(element.options).find(
         (item) => item.value === value || item.textContent?.trim() === value,
       )
@@ -367,9 +582,11 @@ function install(): void {
       return { ok: true }
     }
     if ((element as HTMLElement).isContentEditable) {
-      ;(element as HTMLElement).focus()
-      ;(element as HTMLElement).textContent = value
-      element.dispatchEvent(new InputEvent("input", { bubbles: true, data: value }))
+      const editable = element as HTMLElement
+      editable.focus()
+      editable.textContent = value
+      editable.dispatchEvent(new InputEvent("input", { bubbles: true, data: value, inputType: "insertText" }))
+      editable.dispatchEvent(new Event("change", { bubbles: true }))
       return { ok: true }
     }
     if (tag === "a" || tag === "button") {
@@ -386,61 +603,116 @@ function install(): void {
       document.querySelector('[role="main"]'),
       document.body,
     ].filter((item): item is HTMLElement => item instanceof HTMLElement)
-    const source = candidates.find((item) => (item.innerText ?? "").trim().length > 200) ?? candidates[0]
+    const evaluated = candidates.map((element) => ({
+      element,
+      text: (element.innerText ?? "").replace(/\n{3,}/g, "\n\n").trim(),
+    }))
+    const source =
+      evaluated.find((item) => item.element.tagName !== "BODY" && item.text.length >= 200) ??
+      evaluated.find((item) => item.text.length > 0) ??
+      evaluated[0]
     if (!source) return { text: "", title: document.title, url: location.href, source: "body" }
-    const text = (source.innerText ?? "").replace(/\n{3,}/g, "\n\n").trim()
+    const text = source.text
     const cut = text.lastIndexOf("\n", maxChars)
     const truncated =
-      text.length > maxChars ? `${text.slice(0, cut > 0 ? cut : maxChars)}\n\n[truncado]` : text
-    return { text: truncated, title: document.title, url: location.href, source: source.tagName.toLowerCase() }
+      text.length > maxChars ? `${text.slice(0, cut > 0 ? cut : maxChars)}\n\n[truncated]` : text
+    return {
+      text: truncated,
+      title: document.title,
+      url: location.href,
+      source: source.element.tagName.toLowerCase(),
+    }
   }
 
-  function dispatchMouse(element: Element, type: string): void {
-    const rect = element.getBoundingClientRect()
+  function dispatchMouse(element: Element, type: string, x: number, y: number): void {
     element.dispatchEvent(
       new MouseEvent(type, {
         bubbles: true,
         cancelable: true,
         view: window,
-        clientX: rect.x + rect.width / 2,
-        clientY: rect.y + rect.height / 2,
+        clientX: x,
+        clientY: y,
+      }),
+    )
+  }
+
+  function dispatchPointer(
+    element: Element,
+    type: string,
+    x: number,
+    y: number,
+    buttons: number,
+  ): void {
+    if (typeof PointerEvent !== "function") return
+    element.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        clientX: x,
+        clientY: y,
+        pointerId: 1,
+        pointerType: "mouse",
+        isPrimary: true,
+        button: 0,
+        buttons,
       }),
     )
   }
 
   function clickRef(ref: string): { ok: boolean; error?: string } {
-    const element = refToElement.get(ref)
-    if (!element) return { ok: false, error: `Ref ${ref} not found.` }
+    const element = liveElement(ref)
+    if (!element) return { ok: false, error: staleError(ref) }
     element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" as ScrollBehavior })
-    dispatchMouse(element, "mouseover")
-    dispatchMouse(element, "mousemove")
-    dispatchMouse(element, "mousedown")
-    dispatchMouse(element, "mouseup")
-    dispatchMouse(element, "click")
+    const rect = element.getBoundingClientRect()
+    const x = rect.x + rect.width / 2
+    const y = rect.y + rect.height / 2
+    dispatchPointer(element, "pointerover", x, y, 0)
+    dispatchMouse(element, "mouseover", x, y)
+    dispatchMouse(element, "mousemove", x, y)
+    dispatchPointer(element, "pointerdown", x, y, 1)
+    dispatchMouse(element, "mousedown", x, y)
+    dispatchPointer(element, "pointerup", x, y, 0)
+    dispatchMouse(element, "mouseup", x, y)
+    const clickable = element as HTMLElement
+    if (typeof clickable.click === "function") clickable.click()
+    else dispatchMouse(element, "click", x, y)
     return { ok: true }
   }
 
   function hoverRef(ref: string): { ok: boolean; error?: string } {
-    const element = refToElement.get(ref)
-    if (!element) return { ok: false, error: `Ref ${ref} not found.` }
+    const element = liveElement(ref)
+    if (!element) return { ok: false, error: staleError(ref) }
     element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" as ScrollBehavior })
-    dispatchMouse(element, "mouseover")
-    dispatchMouse(element, "mousemove")
+    const rect = element.getBoundingClientRect()
+    const x = rect.x + rect.width / 2
+    const y = rect.y + rect.height / 2
+    dispatchPointer(element, "pointerover", x, y, 0)
+    dispatchMouse(element, "mouseover", x, y)
+    dispatchMouse(element, "mousemove", x, y)
     return { ok: true }
   }
 
   function scrollRef(ref: string): { ok: boolean; error?: string } {
-    const element = refToElement.get(ref)
-    if (!element) return { ok: false, error: `Ref ${ref} not found.` }
+    const element = liveElement(ref)
+    if (!element) return { ok: false, error: staleError(ref) }
     element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" as ScrollBehavior })
     return { ok: true }
   }
 
   function focusRef(ref: string): { ok: boolean; error?: string } {
-    const element = refToElement.get(ref)
-    if (!element) return { ok: false, error: `Ref ${ref} not found.` }
+    const element = liveElement(ref)
+    if (!element) return { ok: false, error: staleError(ref) }
     element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" as ScrollBehavior })
-    if (element instanceof HTMLElement) element.focus()
+    if (element instanceof HTMLElement) element.focus({ preventScroll: true })
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+      try {
+        const length = element.value.length
+        element.setSelectionRange(length, length)
+      } catch {
+        // Tipos sem seleção (number, date, ...) não aceitam setSelectionRange.
+      }
+    }
     return { ok: true }
   }
 
@@ -448,8 +720,8 @@ function install(): void {
     ref: string,
     files: Array<{ data: string; name: string; mimeType?: string }>,
   ): { ok: boolean; target?: string; error?: string } {
-    const element = refToElement.get(ref)
-    if (!element) return { ok: false, error: `Ref ${ref} not found.` }
+    const element = liveElement(ref)
+    if (!element) return { ok: false, error: staleError(ref) }
     let transfer: DataTransfer
     try {
       transfer = new DataTransfer()
@@ -460,7 +732,7 @@ function install(): void {
         transfer.items.add(new File([bytes], file.name, { type: file.mimeType || "application/octet-stream" }))
       }
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : "Falha ao montar o arquivo." }
+      return { ok: false, error: error instanceof Error ? error.message : "Failed to build the file." }
     }
 
     const input =
@@ -490,7 +762,7 @@ function install(): void {
 
   ;(window as unknown as { __piA11y: unknown }).__piA11y = {
     generate,
-    elements,
+    find,
     resolve,
     setValue,
     pageText,
