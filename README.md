@@ -55,7 +55,7 @@ pi -e "$PWD"
 ### Tasks
 - **O que é:** lista de tarefas persistida nos entries da sessão.
 - **Para que serve:** planejar e acompanhar trabalho de múltiplos passos.
-- **Como usar:** chame `task_create` (subject, description?, activeForm?), `task_update` (id, status? `pending`/`in_progress`/`completed`/`cancelled`, subject?, description?, activeForm?), `task_get` (id) e `task_list`. São ferramentas deferred: carregue o schema com `tool_search` na primeira chamada. `/tasks` mostra o quadro textual na sessão.
+- **Como usar:** chame `task_create` (subject, description?, activeForm?), `task_update` (id, status? `pending`/`in_progress`/`completed`/`cancelled`, subject?, description?, activeForm?), `task_get` (id) e `task_list`. Têm exposição `codemode`: carregue o schema com `tool_search` para chamadas diretas ou use dentro de scripts `codemode` (retornam `{ task }`/`{ tasks }`). `/tasks` mostra o quadro textual na sessão.
 
 ### Plan mode
 - **O que é:** modo de exploração e planejamento somente leitura.
@@ -86,12 +86,12 @@ pi -e "$PWD"
 ### Background bash
 - **O que é:** execução de comandos de shell em background.
 - **Para que serve:** builds, testes, servidores e tarefas longas sem bloquear o turno.
-- **Como usar:** `bash_background({ command, timeout?, description? })` (timeout em segundos, default 600, máximo 7200). Retorna um id imediatamente e entrega uma notificação `<task-notification>` quando termina, com status, código de saída e saída truncada. Não use polling/sleep.
+- **Como usar:** `bash_background({ command, timeout?, description? })` (timeout em segundos, default 600, máximo 7200). Retorna `{ id, command }` imediatamente e entrega uma notificação `<task-notification>` quando termina, com status, código de saída e saída truncada. Não use polling/sleep. Tem exposição `codemode`: carregue com `tool_search` para chamada direta ou use dentro de um script `codemode`.
 
-### Deferred tools e `tool_search`
-- **O que é:** ferramentas secundárias ficam com `exposure: "deferred"` e só carregam o schema sob demanda.
-- **Para que serve:** economizar contexto do modelo.
-- **Como usar:** `task_create`, `task_update`, `task_get`, `task_list`, `enter_plan_mode`, `exit_plan_mode` e `bash_background` são deferred — chame `tool_search` com o nome ou palavras-chave antes de usá-las. `grep`, `find`, `ls` e `tool_search` ficam ativos no harness.
+### Deferred tools, `tool_search` e Code Mode
+- **O que é:** ferramentas secundárias não ficam declaradas no prompt por padrão; `tool_search` carrega o schema sob demanda e o `codemode` do Pi executa scripts JavaScript em sandbox que chamam ferramentas via `tools.<nome>(args)`.
+- **Para que serve:** economizar contexto do modelo e, no Code Mode, paralizar chamadas, encadear ferramentas e filtrar resultados grandes antes de enviá-los ao modelo.
+- **Como usar:** o harness ativa `tool_search` e `codemode` por padrão. `task_create`, `task_update`, `task_get`, `task_list` e `bash_background` têm exposição `codemode` (chamáveis por scripts e carregáveis por `tool_search`); `enter_plan_mode` e `exit_plan_mode` continuam `deferred` via `tool_search`. Ferramentas MCP usam `codemode` por padrão no Pi. Para chamadas diretas de uma tool não declarada, chame `tool_search` antes; para combinar chamadas ou filtrar saída, use um script `codemode`. `grep`, `find`, `ls`, `tool_search` e `codemode` ficam ativos no harness.
 
 ### Perguntar ao usuário (`ask_user_question`)
 - **O que é:** pergunta única ao usuário com pausa até a resposta.

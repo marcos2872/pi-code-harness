@@ -13,10 +13,11 @@ const CHOICE_ALLOW_PROJECT = "Sim, e não perguntar mais neste projeto";
 const CHOICES = [CHOICE_ALLOW, CHOICE_DENY, CHOICE_ALLOW_SESSION, CHOICE_ALLOW_PROJECT];
 
 const RISK_DESCRIPTIONS: Record<string, string> = {
-  "git push": "enviar commits para um repositório remoto (git push)",
+  "git force push": "forçar push para o repositório remoto (git push --force)",
+  "git force pull": "forçar atualização do repositório local (git pull --force)",
   "git reset --hard": "descartar alterações locais com git reset --hard",
-  "git clean": "apagar arquivos não versionados com git clean",
-  "recursive/forced rm": "apagar arquivos recursivamente ou à força (rm)",
+  "git clean": "apagar arquivos não versionados com git clean -f",
+  "recursive/forced rm": "apagar arquivos recursivamente ou à força fora de pastas temporárias (rm)",
   "recursive chmod/chown": "alterar permissões ou dono recursivamente (chmod/chown)",
   "process kill": "encerrar processos à força (killall/pkill/kill -9)",
   "service control": "iniciar, parar ou ativar serviços do sistema (systemctl)",

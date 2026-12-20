@@ -180,6 +180,7 @@ test("deferred tools handle missing APIs, no-op activation and all harness tools
       { name: "find" },
       { name: "ls" },
       { name: "tool_search" },
+      { name: "codemode" },
     ],
     getActiveTools: () => [...allActive],
     setActiveTools: (names: string[]) => {
@@ -188,16 +189,17 @@ test("deferred tools handle missing APIs, no-op activation and all harness tools
     on: () => {},
   };
   ensureToolSearchActive(pi);
-  assert.deepEqual(allActive, ["read", "grep", "find", "ls", "tool_search"]);
+  assert.deepEqual(allActive, ["read", "grep", "find", "ls", "tool_search", "codemode"]);
 
   const f = createFakePi();
-  f.pi.getAllTools = () => [{ name: "tool_search" }];
+  f.pi.getAllTools = () => [{ name: "tool_search" }, { name: "codemode" }];
   installDeferredTools(f.pi);
   assert.equal(f.handlers.session_start.length, 1);
   assert.equal(f.handlers.before_agent_start.length, 1);
   await f.handlers.session_start[0]({});
   await f.handlers.before_agent_start[0]({});
   assert.ok(f.getActiveTools().includes("tool_search"));
+  assert.ok(f.getActiveTools().includes("codemode"));
 });
 
 test("skills resolve file content, default base dir, errors and empty skill lists", async () => {

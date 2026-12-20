@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const HARNESS_TOOLS = ["grep", "find", "ls", "tool_search"];
+const HARNESS_TOOLS = ["grep", "find", "ls", "tool_search", "codemode"];
 
 export function ensureToolSearchActive(pi: ExtensionAPI): void {
   const all = typeof pi.getAllTools === "function" ? pi.getAllTools() : [];

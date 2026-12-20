@@ -59,7 +59,7 @@ O pacote também expõe `skills/` e `prompts/` no manifesto (`pi.skills`, `pi.pr
 
 | Evento Pi | Quem escuta | O que acontece |
 |---|---|---|
-| `session_start` | `reminders`, `file-state`, `action-guard`, `tasks`, `plan-mode`, `deferred`, `quota`, `browser-relay`, `subagents` | Restaura estado persistido em entries da sessão; ativa `grep`/`find`/`ls`/`tool_search`; monta o contexto de sessão; inicia o relay do browser; com UI, inicia a consulta periódica de quotas. |
+| `session_start` | `reminders`, `file-state`, `action-guard`, `tasks`, `plan-mode`, `deferred`, `quota`, `browser-relay`, `subagents` | Restaura estado persistido em entries da sessão; ativa `grep`/`find`/`ls`/`tool_search`/`codemode`; monta o contexto de sessão; inicia o relay do browser; com UI, inicia a consulta periódica de quotas. |
 | `session_tree` | `file-state`, `action-guard`, `tasks`, `plan-mode` | Reconstrói o estado a partir do branch atual (troca de branch/árvore de sessão). |
 | `before_agent_start` | `reminders`, `plan-mode`, `index`, `skills`, `deferred` | Injeta `sections.pi_code_context`; injeta/remove `sections.plan_mode`; monta `options.customPrompt` com o template + snippets/guidelines das tools ativas; captura a lista de skills; garante tools ativas. |
 | `tool_call` | `guard`, `file-state`, `plan-mode`, `action-guard`, `subagent-done` (filhos) | Aplica bloqueios rígidos, read-before-edit, restrições de plan mode e confirmação/bloqueio de ações de risco; registra atividade no filho. |
@@ -78,7 +78,7 @@ Registra na ordem: reminders, file-state, action-guard, tasks, plan-mode, skills
 - `buildPiCodePrompt(options)` substitui `{{TOOLS}}` pela lista de tools (snippet ou só o nome) e uma seção `Guidelines:` com guidelines deduplicadas.
 - `toolsFromSystemPromptOptions` respeita `selectedTools`/`hiddenTools`/`toolSnippets` do Pi.
 - O template contém as seções: **System**, **Doing tasks**, **Executing actions with care**, **Using your tools**, **Tool manuals**, **Tone and style**, **Text output**, **Context management** e **Available tools**.
-- Manuais incluídos: `bash`, `read`, `edit`, `write`, `grep`/`find`/`ls`, `task_*`, `enter_plan_mode`/`exit_plan_mode`, `skill`, `subagent`, `subagent_message`, `subagents_list`, `ask_question`, `ask_user_question`, `web_fetch`, `browser tools`, `bash_background` e `web_search`.
+- Manuais incluídos: `bash`, `read`, `edit`, `write`, `grep`/`find`/`ls`, `task_*`, `enter_plan_mode`/`exit_plan_mode`, `skill`, `subagent`, `subagent_message`, `subagents_list`, `ask_question`, `ask_user_question`, `web_fetch`, `browser tools`, `bash_background`, `codemode` e `web_search`.
 - A superfície voltada ao modelo é em inglês, prescritiva, com restrições de uso e verificação; UI, comandos e mensagens humanas ficam em português.
 
 ### `reminders.ts`
@@ -86,7 +86,7 @@ Registra na ordem: reminders, file-state, action-guard, tasks, plan-mode, skills
 - `buildSessionReminders(input)` monta blocos `<system-reminder>`:
   - ambiente (cwd, se é repositório Git, platform/shell/OS, modelo);
   - `# gitStatus` (branch atual, main, status e últimos 5 commits);
-  - tools deferred disponíveis via `tool_search`;
+  - tools deferred disponíveis via `tool_search` ou scripts `codemode`;
   - perfis de subagente disponíveis;
   - regras de projeto `.pi/rules` (`# Project rules (.pi/rules)`, paths relativos);
   - data atual (`Today's date is ...`);
@@ -107,7 +107,7 @@ Define `DEFERRED_TOOL_NAMES` (`task_create`, `task_update`, `task_get`, `task_li
 
 ### `action-guard.ts` e `action-guard-core.ts`
 - `classifyAction(command)` percorre regras de risco e retorna `{ action: "confirm", reason, snippet }` ou `allow`; `snippet` é o segmento de comando em volta do match (limitado a 220 chars).
-- Regras: `git push`, `git reset --hard`, `git clean`, `rm` recursivo/forçado, `chmod`/`chown`/`chgrp` recursivo, `killall`/`pkill`/`kill -9`, `systemctl start|stop|restart|enable|disable`, `npm|pnpm|yarn publish`, `gh pr merge`/`gh release create|delete`, `curl|wget` piped a shell, `DROP TABLE|DATABASE|SCHEMA`/`TRUNCATE TABLE`.
+- Regras: `git push` forçado (`-f`/`--force`/`--force-with-lease`/refspec `+`) e `git pull` forçado, `git reset --hard`, `git clean -f`, `rm` recursivo/forçado fora de pastas temporárias (`/tmp`, `/var/tmp`, `$TMPDIR`, `mktemp`), `chmod`/`chown`/`chgrp` recursivo, `killall`/`pkill`/`kill -9`, `systemctl start|stop|restart|enable|disable`, `npm|pnpm|yarn publish`, `gh pr merge`/`gh release create|delete`, `curl|wget` piped a shell, `DROP TABLE|DATABASE|SCHEMA`/`TRUNCATE TABLE`.
 - Aplica em `bash`, `powershell` e `bash_background`.
 - Com UI: diálogo `ctx.ui.select` com título/explicação em português e 4 opções (`Sim, executar agora`, `Não`, `Sim, e não perguntar mais nesta sessão`, `Sim, e não perguntar mais neste projeto`).
 - Sem UI: bloqueia com motivo em inglês, salvo se já houver opt-out de sessão/projeto.
@@ -116,7 +116,7 @@ Define `DEFERRED_TOOL_NAMES` (`task_create`, `task_update`, `task_get`, `task_li
 
 ### `tasks.ts` e `tasks-core.ts`
 - `TaskStore`: id incremental, status `pending | in_progress | completed | cancelled`, `subject`, `description`, `activeForm` opcional.
-- Tools deferred: `task_create`, `task_update`, `task_get`, `task_list`.
+- Tools com exposição `codemode` e saída estruturada (`{ task }`/`{ tasks }`): `task_create`, `task_update`, `task_get`, `task_list`.
 - Comando `/tasks` mostra o quadro no formato textual (`✓` para concluídas, `○` para restantes).
 - Persistência no entry `pi-code.tasks` (`{ nextId, tasks }`), restaurada em `session_start`/`session_tree`.
 
@@ -133,14 +133,14 @@ Define `DEFERRED_TOOL_NAMES` (`task_create`, `task_update`, `task_get`, `task_li
 - Tool `skill({ skill, args? })`: procura pelo nome exato, retorna `Base directory for this skill: ...` + conteúdo do `SKILL.md` + bloco opcional `Arguments for this skill invocation: ...`; lança `Unknown skill` listando as disponíveis.
 
 ### `background-bash.ts`
-- Tool deferred `bash_background({ command, timeout?, description? })`, timeout em segundos (default 600, mínimo 1, máximo 7200).
+- Tool `bash_background({ command, timeout?, description? })` com exposição `codemode` e saída estruturada `{ id, command }`; timeout em segundos (default 600, mínimo 1, máximo 7200).
 - Executa `bash -lc` em processo detached (kill do grupo em timeout: SIGTERM e SIGKILL após 2s), captura stdout/stderr (limite de buffer 200k chars), guarda os últimos 8000 chars no resultado.
 - Devolve imediatamente `Started background command #bg-...` com orientação para não fazer polling.
 - Ao terminar, envia mensagem `customType: "pi-code.bash-background"` com `<task-notification>` (id, status, exit-code, command, output), `display: true`, `triggerTurn: true`, `deliverAs: "followUp"`.
 
 ### `deferred.ts`
-- Garante em `session_start` e `before_agent_start` que `grep`, `find`, `ls` e `tool_search` estão no conjunto de tools ativas.
-- Tools secundárias usam `exposure: "deferred"` e só carregam schema após `tool_search` (ver `constants.ts`).
+- Garante em `session_start` e `before_agent_start` que `grep`, `find`, `ls`, `tool_search` e `codemode` estão no conjunto de tools ativas (quando registrados pelo Pi).
+- `task_*` e `bash_background` usam `exposure: "codemode"` (chamáveis por scripts e carregáveis por `tool_search`); `enter_plan_mode`/`exit_plan_mode` seguem `exposure: "deferred"` via `tool_search` (ver `constants.ts`). O Code Mode é a extensão embutida do Pi (`@earendil-works/pi-codemode`), também usada pelas tools MCP (`exposure: "codemode"` por padrão).
 
 ### `compaction.ts` e `compaction-core.ts`
 - `buildCompactionPrompt`: prompt de resumo com 9 seções (Primary Request and Intent, Key Technical Concepts, Files and Code Sections, Errors and fixes, Problem Solving, All User Messages, Pending Tasks, Current Work, Optional Next Step), preservando constraints de segurança verbatim, resumo anterior (`previousSummary`), prefixo de turno dividido (`turnPrefixMessages`) e instruções customizadas.

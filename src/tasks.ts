@@ -26,8 +26,18 @@ const TaskGetParams = Type.Object({
 
 const TaskListParams = Type.Object({});
 
-function text(content: string, details: unknown) {
-  return { content: [{ type: "text" as const, text: content }], details };
+const TaskSchema = Type.Object({
+  id: Type.Number(),
+  subject: Type.String(),
+  description: Type.String(),
+  status: Type.Union(TASK_STATUSES.map((s) => Type.Literal(s)) as any),
+  activeForm: Type.Optional(Type.String()),
+});
+const TaskResultSchema = Type.Object({ task: TaskSchema });
+const TaskListResultSchema = Type.Object({ tasks: Type.Array(TaskSchema) });
+
+function text(content: string, structuredContent: unknown) {
+  return { content: [{ type: "text" as const, text: content }], details: structuredContent, structuredContent };
 }
 
 export function installTasks(pi: ExtensionAPI): void {
@@ -54,7 +64,8 @@ export function installTasks(pi: ExtensionAPI): void {
     description:
       "Create a new task in the session task list. Use for multi-step work planning; returns the task id.",
     parameters: TaskCreateParams,
-    exposure: "deferred",
+    outputSchema: TaskResultSchema,
+    exposure: "codemode",
     async execute(_id, params) {
       const task = store.create(params);
       persist();
@@ -68,7 +79,8 @@ export function installTasks(pi: ExtensionAPI): void {
     description:
       "Update a task's status (pending, in_progress, completed, cancelled) or text fields. Mark tasks completed as soon as they are done.",
     parameters: TaskUpdateParams,
-    exposure: "deferred",
+    outputSchema: TaskResultSchema,
+    exposure: "codemode",
     async execute(_id, params) {
       const { id, ...changes } = params as any;
       const task = store.update(id, changes);
@@ -83,7 +95,8 @@ export function installTasks(pi: ExtensionAPI): void {
     label: "Task Get",
     description: "Read one task by id.",
     parameters: TaskGetParams,
-    exposure: "deferred",
+    outputSchema: TaskResultSchema,
+    exposure: "codemode",
     async execute(_id, params) {
       const task = store.get(params.id);
       if (!task) throw new Error(`Task #${params.id} not found`);
@@ -96,7 +109,8 @@ export function installTasks(pi: ExtensionAPI): void {
     label: "Task List",
     description: "List all tasks in the session task list with their ids and statuses.",
     parameters: TaskListParams,
-    exposure: "deferred",
+    outputSchema: TaskListResultSchema,
+    exposure: "codemode",
     async execute() {
       const tasks = store.list();
       const body = tasks.length === 0 ? "No tasks." : tasks.map(formatTask).join("\n");

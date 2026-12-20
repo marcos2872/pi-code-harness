@@ -101,6 +101,11 @@ const BashBackgroundParams = Type.Object({
   description: Type.Optional(Type.String({ description: "Short description of what the command does" })),
 });
 
+const BashBackgroundOutput = Type.Object({
+  id: Type.String(),
+  command: Type.String(),
+});
+
 function formatNotification(result: BackgroundResult): string {
   const body = result.output || "(no output)";
   return `<task-notification>
@@ -140,7 +145,8 @@ export function installBackgroundBash(pi: ExtensionAPI): void {
     description:
       "Run a shell command in the background and return immediately with an id. On exit or timeout, a task-notification with the output is delivered to you. Use for long-running builds, tests, servers or other work that should not block the current turn.",
     parameters: BashBackgroundParams,
-    exposure: "deferred",
+    outputSchema: BashBackgroundOutput,
+    exposure: "codemode",
     async execute(_id, params, _signal, _onUpdate, ctx) {
       const timeoutSeconds = Math.min(Math.max(params.timeout ?? 600, 1), 7200);
       const { id, done } = runBackgroundCommand(params.command, {
@@ -162,6 +168,7 @@ export function installBackgroundBash(pi: ExtensionAPI): void {
           },
         ],
         details: { id, command: params.command },
+        structuredContent: { id, command: params.command },
       };
     },
   });
