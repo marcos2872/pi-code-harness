@@ -16,6 +16,7 @@ Resolvido por `--agent-dir`, `PI_CODING_AGENT_DIR` ou `~/.pi/agent`:
 | `<agent-dir>/subagents.json` | Override global de modelo por subagente (`{ "models": { ... } }`). |
 | `<agent-dir>/agents/*.md` | Perfis globais de subagente (sobrescrevem os empacotados pelo nome). |
 | `<agent-dir>/extensions/ai-memory-pi.ts` | Extensão gerada pelo `ai-memory setup --agent pi` (instalada/atualizada pelo `make sync`). |
+| `<agent-dir>/git/github.com/DietrichGebert/ponytail` | Clone do pacote oficial do ponytail instalado/atualizado pelo `make sync` via `pi install`/`pi update`; a entrada npm legada (`npm:@dietrichgebert/ponytail`) é removida para evitar duplicação. |
 
 ### Projeto (`.pi/` na raiz do projeto)
 
@@ -184,6 +185,7 @@ Templates do pacote: `plan.md`, `review.md`, `verify.md`. `/review` e `/verify` 
 | Variável | Escopo | Descrição |
 |---|---|---|
 | `PI_CODING_AGENT_DIR` | Pi/agentes/ai-memory | Agent dir alternativo (equivale a `--agent-dir`); resolve `auth.json`, `subagents.json`, `agents/` e o destino de `extensions/ai-memory-pi.ts` gerado pelo `make sync`. |
+| `PONYTAIL_DEFAULT_MODE` | ponytail (pacote Pi) | Nível inicial do ponytail (`lite`, `full`, `ultra`, `off`; default `full`); também configurável em `~/.config/ponytail/config.json` (`defaultMode`). |
 | `PI_SUBAGENT_*` | interno dos filhos | `PI_SUBAGENT_AGENT`, `PI_SUBAGENT_NAME`, `PI_SUBAGENT_ALLOWED`, `PI_SUBAGENT_SESSION`, `PI_SUBAGENT_ID`, `PI_SUBAGENT_AUTO_EXIT`, `PI_SUBAGENT_INBOX`, `PI_SUBAGENT_ACTIVITY_FILE`, `PI_SUBAGENT_SURFACE`, `PI_SUBAGENT_SHELL_READY_DELAY_MS` (delay opcional de shell ready em ms) são definidos pelo `subagents` ao iniciar/retomar filhos. |
 | `PI_CLAUDE_SENTINEL` | exceção funcional | Sentinela para o backend opcional `cli: "claude"` do `pi/subagents`. |
 | `HOME` | runtime | Base do workspace `~/.pi-browser`, de `~/.local/bin/ai-memory`, dos dados `~/.local/share/ai-memory` e de `~/.cache/...`. |
@@ -218,7 +220,7 @@ Templates do pacote: `plan.md`, `review.md`, `verify.md`. `/review` e `/verify` 
 ### Scripts
 - `PI_BIN` em `scripts/sync.sh`: binário alternativo ao `pi`.
 - `AI_MEMORY_BIN` em `scripts/sync.sh`: binário alternativo do `ai-memory` (default: `PATH` ou `~/.local/bin/ai-memory`).
-- `ROOT`, `AGENT_DIR` e `SYNC_DIR` em `scripts/sync.sh`: sobrescrevem a raiz do repositório, o agent dir alvo e a pasta da cópia (o Makefile passa `PI`, `ROOT`, `AGENT_DIR`, `SYNC_DIR`). `AGENT_DIR` também vira `PI_CODING_AGENT_DIR` em `ai-memory upgrade`/`setup`.
+- `ROOT`, `AGENT_DIR` e `SYNC_DIR` em `scripts/sync.sh`: sobrescrevem a raiz do repositório, o agent dir alvo e a pasta da cópia (o Makefile passa `PI`, `ROOT`, `AGENT_DIR`, `SYNC_DIR`). `AGENT_DIR` também vira `PI_CODING_AGENT_DIR` em `ai-memory upgrade`/`setup`. O ponytail é instalado/atualizado pelo próprio `pi` em `AGENT_DIR` a partir de `git:github.com/DietrichGebert/ponytail`.
 - `BENCH_KEEP=<dir>` em `scripts/benchmark.sh`: copia os diretórios de fixture usados para inspeção.
 - `PI_BIN` em `tests/load.test.ts`: binário alternativo ao `pi`.
 

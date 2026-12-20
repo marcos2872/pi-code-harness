@@ -134,6 +134,16 @@ O [akitaonrails/ai-memory](https://github.com/akitaonrails/ai-memory) não é ve
 - O `make sync-local` não altera o ai-memory; apenas troca o registro do pacote Pi para este clone.
 - Serviço e dados padrão do ai-memory (Linux): `~/.local/share/ai-memory`, unidade `~/.config/systemd/user/ai-memory.service`; o setup é idempotente e reaplicar `make sync` não duplica entradas. Detalhes oficiais: `ai-memory --help` e o repositório do projeto.
 
+## ponytail (pacote oficial do Pi via `make sync`)
+
+O [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) não é vendorizado neste repositório; ele é instalado/atualizado como pacote oficial do Pi durante o `make sync`:
+
+- O script usa `pi install git:github.com/DietrichGebert/ponytail` quando o pacote não está registrado e `pi update git:github.com/DietrichGebert/ponytail` quando já está; o Pi clona o repositório em `<agent-dir>/git/github.com/DietrichGebert/ponytail`. Se o update falhar (sem rede ou falha no git), emite aviso e mantém a versão instalada.
+- Se a entrada npm legada `npm:@dietrichgebert/ponytail` ainda existir em `settings.json`, ela é removida com `pi remove` depois de o fonte oficial estar registrado, para evitar extensão/skills duplicadas; demais pacotes não são tocados.
+- O pacote fornece a extensão do Pi (`pi-extension/index.js`), as skills de estilo enxuto e os comandos `/ponytail [lite|full|ultra|off]`, `/ponytail-review`, `/ponytail-audit`, `/ponytail-debt`, `/ponytail-gain` e `/ponytail-task-to-pr`. Por padrão o modo ativo é `full`; ajuste por sessão com `/ponytail` ou globalmente com `PONYTAIL_DEFAULT_MODE`/`~/.config/ponytail/config.json`.
+- O `make sync-local` não instala, atualiza nem remove o ponytail. A instalação/atualização oficial requer `git` e, para atualizar, rede.
+- Evidência resumida: o benchmark do autor (Opus 5.5, Claude Code, 39 tarefas) mostra menos linhas/tokens/custo/tempo com testes e checagens de segurança equivalentes; benchmarks independentes citados pelo projeto indicam menor volume de código, mas possível corte de tratamento de entradas inválidas em parte das tarefas e maior custo de processo em tarefas longas de implementação forçada. Por isso o estilo deve ser combinado com revisão e testes.
+
 ## Fontes e licenças
 
 - `ask-user-question.ts`, `web-fetch.ts`: port MIT de `amosblomqvist/pi-config` (comentários de origem no topo).

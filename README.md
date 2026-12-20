@@ -27,8 +27,8 @@ make deps
 pi -e "$PWD"
 ```
 
-- `make sync` copia o app para `~/.local/share/pi-code-harness` (configurável por `SYNC_DIR`), prepara a cópia para uso, registra o pacote no agent dir do Pi (`~/.pi/agent` por padrão, configurável por `SYNC_AGENT_DIR`) e instala/atualiza o [ai-memory](https://github.com/akitaonrails/ai-memory) pelo método oficial (`install.sh` se ausente, `ai-memory upgrade` se presente e `ai-memory setup --yes --agent pi` no agent dir alvo). Cada execução substitui os arquivos da cópia e a instalação anterior do próprio pacote, sem duplicar entradas e sem mexer em outros pacotes, skills, MCP ou configurações do Pi.
-- `make sync-local` não copia arquivos nem altera o ai-memory: desregistra a cópia e registra este repositório como pacote no Pi, para as alterações do clone valerem após `/reload` (ou nova sessão); `make deps` é executado antes pelo alvo.
+- `make sync` copia o app para `~/.local/share/pi-code-harness` (configurável por `SYNC_DIR`), prepara a cópia para uso, registra o pacote no agent dir do Pi (`~/.pi/agent` por padrão, configurável por `SYNC_AGENT_DIR`) e instala/atualiza duas integrações externas pelo método oficial: o [ai-memory](https://github.com/akitaonrails/ai-memory) (`install.sh` se ausente, `ai-memory upgrade` se presente e `ai-memory setup --yes --agent pi` no agent dir alvo) e o pacote Pi do [ponytail](https://github.com/DietrichGebert/ponytail) (`pi install`/`pi update` da fonte `git:github.com/DietrichGebert/ponytail`, migrando a entrada npm legada). Cada execução substitui os arquivos da cópia e a instalação anterior do próprio pacote, sem duplicar entradas e sem mexer em outros pacotes, skills, MCP ou configurações do Pi.
+- `make sync-local` não copia arquivos nem altera o ai-memory ou o ponytail: desregistra a cópia e registra este repositório como pacote no Pi, para as alterações do clone valerem após `/reload` (ou nova sessão); `make deps` é executado antes pelo alvo.
 - Outros pacotes, skills, plugins e servidores MCP do seu Pi não são alterados nem substituídos. Para desinstalar, use `pi remove <caminho>` (`pi --agent-dir ~/.pi/agent list` mostra os caminhos registrados).
 
 ## Funções e como usar
@@ -126,6 +126,11 @@ pi -e "$PWD"
 - **O que é:** integração com o projeto oficial [akitaonrails/ai-memory](https://github.com/akitaonrails/ai-memory), instalada e atualizada pelo `make sync`.
 - **Para que serve:** memória de longo prazo entre sessões, projetos e agentes (wiki markdown versionada em git, captura de lifecycle, handoffs e busca via MCP), com extensão gerada para o Pi (`extensions/ai-memory-pi.ts`).
 - **Como usar:** rode `make sync` (que baixa o `install.sh` oficial se o binário não existir, executa `ai-memory upgrade` se já existir e aplica `ai-memory setup --yes --agent pi` apontando para o agent dir do Pi). Em `make sync-local`, o ai-memory não é alterado. Depois reinicie/reload o Pi para carregar a extensão e pergunte "o que você lembra sobre este projeto?" para confirmar. Configurações de LLM, serviço e dados seguem a documentação oficial do ai-memory.
+
+### Estilo enxuto e revisão (`ponytail`)
+- **O que é:** pacote oficial do Pi [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail), instalado como origem `git:github.com/DietrichGebert/ponytail` e não vendorizado no repositório.
+- **Para que serve:** injeta a skill de "senior dev preguiçoso" (menor mudança completa, reutilizar código/APIs nativas, evitar overengineering) e adiciona os comandos `/ponytail [lite|full|ultra|off]`, `/ponytail-review`, `/ponytail-audit`, `/ponytail-debt`, `/ponytail-gain` e `/ponytail-task-to-pr`.
+- **Como usar:** rode `make sync`; ele executa `pi install git:github.com/DietrichGebert/ponytail` se o pacote não estiver registrado, `pi update` se já estiver e remove a entrada npm legada (`npm:@dietrichgebert/ponytail`) para não duplicar skills. O `make sync-local` não altera o ponytail. Depois de instalar, reinicie/reload o Pi. O nível padrão é `full`; ajuste na sessão com `/ponytail lite` ou `/ponytail off`, ou globalmente com `PONYTAIL_DEFAULT_MODE`/`~/.config/ponytail/config.json`. Avaliações mostram menos código/custo em tarefas propensas a overbuild, mas o estilo pode enxugar tratamento de entradas de borda — revise com testes e os guardrails do harness.
 
 ## Atalhos
 

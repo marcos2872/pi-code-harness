@@ -46,8 +46,8 @@ O Makefile copia `models-store.json`/`models.json`, `settings.json` mínimo (pro
 | `make coverage` | `npm run test:coverage` (testes + cobertura mínima de 80% em `src/**`, `pi/**` e `browser/src/**`). |
 | `make smoke` | `bash scripts/smoke.sh` (testes + carregamento isolado). |
 | `make benchmark` | `bash scripts/benchmark.sh` (A/B em fixtures; sobrescreve `docs/benchmark.md`). |
-| `make sync` | Copia o app para `SYNC_DIR` (default `~/.local/share/pi-code-harness`), instala deps na cópia, registra a cópia no Pi em `SYNC_AGENT_DIR` (default `GLOBAL_AGENT_DIR`) removendo antes instalações anteriores do próprio pacote, e instala/atualiza o ai-memory pelo método oficial (`install.sh`, `ai-memory upgrade` e `ai-memory setup --yes --agent pi`). |
-| `make sync-local` | Executa `make deps` e registra `ROOT` (este clone) no Pi em `SYNC_AGENT_DIR`, removendo a cópia/registro anterior do pacote; não altera o ai-memory. |
+| `make sync` | Copia o app para `SYNC_DIR` (default `~/.local/share/pi-code-harness`), instala deps na cópia, registra a cópia no Pi em `SYNC_AGENT_DIR` (default `GLOBAL_AGENT_DIR`) removendo antes instalações anteriores do próprio pacote, e instala/atualiza o ai-memory e o ponytail pelos métodos oficiais (`install.sh`/`ai-memory upgrade`/`ai-memory setup --yes --agent pi` e `pi install`/`pi update git:github.com/DietrichGebert/ponytail`). |
+| `make sync-local` | Executa `make deps` e registra `ROOT` (este clone) no Pi em `SYNC_AGENT_DIR`, removendo a cópia/registro anterior do pacote; não altera o ai-memory nem o ponytail. |
 | `make clean-iso` | Remove `.pi/pi-isolated`. |
 
 Variáveis: `PI` (binário), `GLOBAL_AGENT_DIR`, `ISO_AGENT_DIR`, `PI_FLAGS` (`--no-approve` por padrão), `PI_ARGS`, `COPY_AUTH`, `PROVIDER`, `MODEL`, `THINKING`, `XDG_DATA_HOME`, `SYNC_DIR`, `SYNC_AGENT_DIR`; detalhes em [Configuração](configuracao.md#variáveis-de-ambiente).
@@ -63,6 +63,11 @@ Variáveis: `PI` (binário), `GLOBAL_AGENT_DIR`, `ISO_AGENT_DIR`, `PI_FLAGS` (`-
   - se já existe, executa `PI_CODING_AGENT_DIR="$AGENT_DIR" ai-memory upgrade`; se o upgrade não concluir (instalação gerenciada por pacote ou sem rede), emite aviso e segue com a versão instalada (exit 0);
   - aplica `PI_CODING_AGENT_DIR="$AGENT_DIR" ai-memory setup --yes --agent pi`, que configura serviço, MCP/agente Pi, hooks e skills oficiais e gera `$AGENT_DIR/extensions/ai-memory-pi.ts`. O setup é idempotente (reaplicar não duplica).
 - Em `make sync-local` o ai-memory não é instalado, atualizado nem reconfigurado; use `make sync` quando quiser garantir a versão oficial e o wiring no Pi.
+- Também em `make sync` (modo `copy`), depois dos passos acima, o script instala/atualiza o pacote oficial do Pi [ponytail](https://github.com/DietrichGebert/ponytail) com `git`:
+  - sem o registro `git:github.com/DietrichGebert/ponytail` em `settings.json`: executa `"$PI_BIN" --agent-dir "$AGENT_DIR" install git:github.com/DietrichGebert/ponytail` (o Pi clona em `$AGENT_DIR/git/github.com/DietrichGebert/ponytail`); falha de rede/git aborta o sync;
+  - já registrado nessa fonte: executa `"$PI_BIN" --agent-dir "$AGENT_DIR" update git:github.com/DietrichGebert/ponytail`; se o update não concluir (sem rede ou falha no git), emite aviso e mantém a versão instalada;
+  - se a entrada npm legada `npm:@dietrichgebert/ponytail` ainda estiver em `settings.json`, ela é removida com `pi remove` somente depois de o fonte oficial estar instalado/atualizado, evitando skills/extensão duplicadas; outros pacotes ficam intactos.
+- Em `make sync-local` o ponytail também não é instalado, atualizado nem removido.
 
 ## Testes
 
