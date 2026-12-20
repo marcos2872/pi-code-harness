@@ -16,6 +16,7 @@ test("buildSessionReminders contains env, git, deferred, agents, date and attrib
       recentCommits: ["abc123 init"],
     },
     model: { provider: "opencode-go", name: "deepseek" },
+    codemode: true,
     rules: [{ path: ".pi/rules/test.md", content: "Always test." }],
   });
   const text = blocks.join("\n");
@@ -24,6 +25,7 @@ test("buildSessionReminders contains env, git, deferred, agents, date and attrib
   assert.match(text, /abc123 init/);
   assert.match(text, /task_create/);
   assert.match(text, /bash_background/);
+  assert.match(text, /codemode scripts/);
   assert.match(text, /Explore:/);
   assert.match(text, /Today's date is 2026-12-20/);
   assert.match(text, /Co-Authored-By:/);
@@ -100,7 +102,7 @@ test("installReminders only lists deferred tools and agents that are registered"
         (handlers[name] ??= []).push(fn);
         return () => {};
       },
-      getAllTools: () => [{ name: "read" }, { name: "tool_search" }, { name: "task_create" }],
+      getAllTools: () => [{ name: "read" }, { name: "tool_search" }, { name: "codemode" }, { name: "task_create" }],
     };
     installReminders(fakePi);
     const ctx: any = { cwd: dir, model: { name: "m", id: "m1", provider: "p" } };
@@ -109,6 +111,7 @@ test("installReminders only lists deferred tools and agents that are registered"
     await handlers.before_agent_start[0](event, ctx);
     const text = event.systemPromptOptions.sections.pi_code_context;
     assert.match(text, /task_create/);
+    assert.match(text, /codemode scripts/);
     assert.doesNotMatch(text, /bash_background/);
     assert.doesNotMatch(text, /Available agent types/);
   } finally {

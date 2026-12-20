@@ -78,7 +78,8 @@ test("bash_background returns immediately and sends notification on completion",
     const f = fakePi();
     installBackgroundBash(f.pi);
     const tool = f.tools.get("bash_background");
-    assert.equal(tool.exposure, "deferred");
+    assert.equal(tool.exposure, "codemode");
+    assert.ok(tool.outputSchema);
     let resolveMsg: (v: any) => void;
     const gotMsg = new Promise<any>((r) => (resolveMsg = r));
     const originalSend = f.pi.sendMessage;
@@ -89,6 +90,8 @@ test("bash_background returns immediately and sends notification on completion",
     const ctx: any = { cwd: dir };
     const started = await tool.execute("1", { command: "printf notif-ok", timeout: 5 }, undefined, undefined, ctx);
     assert.match(started.content[0].text, /Started background command/);
+    assert.equal(started.structuredContent.command, "printf notif-ok");
+    assert.match(started.structuredContent.id, /^bg-/);
     const msg = await Promise.race([
       gotMsg,
       new Promise((_, reject) => setTimeout(() => reject(new Error("timeout waiting notification")), 5000)),

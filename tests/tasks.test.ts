@@ -42,16 +42,19 @@ test("installTasks registers tools, blocks nothing and persists state", async ()
   const { pi, handlers, tools, commands, entries } = fakePi();
   installTasks(pi);
   for (const name of ["task_create", "task_update", "task_get", "task_list"]) {
-    assert.equal(tools.get(name).exposure, "deferred");
+    assert.equal(tools.get(name).exposure, "codemode");
+    assert.ok(tools.get(name).outputSchema);
   }
 
   const ctx: any = { cwd: "/tmp", sessionManager: { getBranch: () => [] } };
   await handlers.session_start[0]({}, ctx);
   const created = await tools.get("task_create").execute("1", { subject: "Do thing" });
   assert.match(created.content[0].text, /Created task #1: Do thing/);
+  assert.equal(created.structuredContent.task.id, 1);
   await tools.get("task_update").execute("2", { id: 1, status: "completed" });
   const listed = await tools.get("task_list").execute("3", {});
   assert.match(listed.content[0].text, /#1 \[completed\] Do thing/);
+  assert.equal(listed.structuredContent.tasks[0].status, "completed");
   assert.equal(entries.length, 2);
 
   const restoredFake = fakePi();

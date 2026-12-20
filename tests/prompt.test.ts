@@ -53,6 +53,7 @@ test("prompt includes pi-code manuals for integrated tools", () => {
     "### ask_user_question\n",
     "### web_fetch\n",
     "### browser tools (when available)\n",
+    "### codemode (when available)\n",
   ]) {
     assert.ok(prompt.includes(manual), `missing manual: ${manual.trim()}`);
   }

@@ -20,6 +20,7 @@ export interface SessionReminderInput {
   osVersion?: string;
   model?: { name?: string; id?: string; provider?: string };
   deferredTools?: readonly string[];
+  codemode?: boolean;
   agents?: { name: string; description: string }[];
   rules?: { path: string; content: string }[];
   attribution?: string;
@@ -103,11 +104,10 @@ export function buildSessionReminders(input: SessionReminderInput): string[] {
   }
 
   if (deferred.length > 0) {
-    blocks.push(
-      `<system-reminder>\nThe following deferred tools are available via tool_search. Their schemas are NOT loaded — call tool_search with the tool name or keywords first, then call the tool on the following turn:\n${deferred.join(
-        "\n",
-      )}\n</system-reminder>`,
-    );
+    const intro = input.codemode
+      ? "The following deferred tools are available via tool_search or from codemode scripts (tools.<name>(args); api() shows their signatures). Their schemas are NOT declared directly — call tool_search with the tool name or keywords first to declare them, or call them inside a codemode script:"
+      : "The following deferred tools are available via tool_search. Their schemas are NOT loaded — call tool_search with the tool name or keywords first, then call the tool on the following turn:";
+    blocks.push(`<system-reminder>\n${intro}\n${deferred.join("\n")}\n</system-reminder>`);
   }
 
   if (agents.length > 0) {
@@ -153,12 +153,14 @@ export function installReminders(pi: ExtensionAPI): void {
         : []
       : undefined;
     const agents = names ? (names.has("subagent") ? AGENT_TYPE_SUMMARIES : []) : undefined;
+    const codemode = names ? names.has("codemode") : false;
     cachedContext = buildSessionReminders({
       cwd: ctx.cwd,
       date: new Date().toISOString().slice(0, 10),
       git: readGitSummary(ctx.cwd),
       model,
       deferredTools,
+      codemode,
       agents,
       rules: discoverRuleFiles(ctx.cwd),
     }).join("\n\n");

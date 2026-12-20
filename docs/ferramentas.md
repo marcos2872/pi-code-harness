@@ -4,22 +4,24 @@ Referência da superfície exposta ao modelo e ao usuário. Para detalhes de imp
 
 ## Ferramentas do harness
 
-Tools nativas do Pi usadas pelo harness: `read`, `edit`, `write`, `bash`, `grep`, `find`, `ls`, `powershell` (quando aplicável) e `tool_search`. O harness adiciona:
+Tools nativas do Pi usadas pelo harness: `read`, `edit`, `write`, `bash`, `grep`, `find`, `ls`, `powershell` (quando aplicável), `tool_search` e `codemode`. O harness adiciona:
 
 | Tool | Exposição | Parâmetros | Comportamento |
 |---|---|---|---|
-| `task_create` | deferred | `subject` (obrigatório), `description?`, `activeForm?` | Cria task com status `pending` e id incremental. |
-| `task_update` | deferred | `id`, `status?` (`pending`/`in_progress`/`completed`/`cancelled`), `subject?`, `description?`, `activeForm?` | Atualiza campos e persiste no entry `pi-code.tasks`. |
-| `task_get` | deferred | `id` | Retorna uma task formatada. |
-| `task_list` | deferred | — | Lista tasks da sessão. |
+| `task_create` | codemode | `subject` (obrigatório), `description?`, `activeForm?` | Cria task com status `pending` e id incremental; retorna `{ task }`. |
+| `task_update` | codemode | `id`, `status?` (`pending`/`in_progress`/`completed`/`cancelled`), `subject?`, `description?`, `activeForm?` | Atualiza campos e persiste no entry `pi-code.tasks`; retorna `{ task }`. |
+| `task_get` | codemode | `id` | Retorna uma task formatada e `{ task }`. |
+| `task_list` | codemode | — | Lista tasks da sessão e `{ tasks }`. |
 | `enter_plan_mode` | deferred | — | Ativa plan mode read-only e remove `edit`/`write` das tools ativas. |
 | `exit_plan_mode` | deferred | `plan` (string obrigatória) | Apresenta o plano para aprovação; com UI pede confirmação; sem UI exige `--pi-code-plan-auto-approve`, senão nega. |
-| `bash_background` | deferred | `command`, `timeout?` (segundos, default 600, 1..7200), `description?` | Executa em background, retorna id e entrega `<task-notification>` ao terminar. |
+| `bash_background` | codemode | `command`, `timeout?` (segundos, default 600, 1..7200), `description?` | Executa em background, retorna `{ id, command }` e entrega `<task-notification>` ao terminar. |
 | `skill` | direta | `skill` (nome exato), `args?` | Devolve o `SKILL.md` da skill + diretório-base + argumentos. |
 | `subagent` | direta | `agent`, `task`, `name?`, `model?`, `cwd?` | Dispara subagente headless em background; resultado chega como mensagem steer. |
 | `subagent_message` | direta | `name`, `message` | Envia mensagem: steer se estiver rodando, retoma sessão se já terminou. |
 | `subagents_list` | direta | — | Lista perfis disponíveis (pacote, global e projeto). |
 | `ask_question` | direta (somente filho) | `question` | Pergunta ao orquestrador e mantém a sessão do filho aberta aguardando resposta. |
+
+- Exposição `codemode`: a tool não é declarada por padrão, mas pode ser chamada por scripts `codemode` (`await tools.<nome>(args)`) e carregada por `tool_search`; ferramentas MCP também usam `codemode` por padrão. `tool_search` e `codemode` ficam ativos automaticamente no harness; tools diretas continuam declaradas e também são chamáveis por scripts.
 
 ### Regras de `subagent` e `subagent_message`
 - `subagent` é fire-and-forget: a chamada retorna imediatamente; não faça polling, `sleep`, `tail` ou leitura de arquivos de sessão. O resultado chega como mensagem steer que inicia novo turno.
@@ -85,7 +87,7 @@ Aplica em `bash`, `powershell` e `bash_background` durante `tool_call`. Com UI, 
 
 - `Esc`/cancelamento no seletor equivale a bloquear.
 - Sem UI, ações de risco são bloqueadas com motivo em inglês (a menos que a sessão/projeto já tenha opt-out).
-- Regras: as mesmas listadas em [Arquitetura](arquitetura.md) (git push, reset --hard, clean, rm recursivo/forçado, chmod/chown recursivo, killall/pkill/kill -9, systemctl, npm/pnpm/yarn publish, gh merge/release, curl|wget para shell, SQL destrutivo).
+- Regras: as mesmas listadas em [Arquitetura](arquitetura.md) (git push/pull forçado, reset --hard, clean -f, rm recursivo/forçado fora de pastas temporárias, chmod/chown recursivo, killall/pkill/kill -9, systemctl, npm/pnpm/yarn publish, gh merge/release, curl|wget para shell, SQL destrutivo).
 - O `guard` continua bloqueando seus casos rígidos independentemente do opt-out do `action-guard`.
 
 ## Comandos
