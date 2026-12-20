@@ -31,7 +31,13 @@ async function currentHost(ctx: ToolContext, tabId: number): Promise<string> {
 async function prepareCapture(ctx: ToolContext, tabId: number): Promise<void> {
   try {
     ctx.cdp.clearCapture(tabId)
-    await Promise.all([ctx.cdp.enableRuntime(tabId), ctx.cdp.enableNetwork(tabId)])
+    await Promise.all([
+      ctx.cdp.enableRuntime(tabId),
+      ctx.cdp.enableNetwork(tabId),
+      ctx.cdp.enablePage(tabId),
+    ])
+    // `Runtime.enable` pode reentregar o console da página anterior; limpa de novo.
+    ctx.cdp.clearCapture(tabId)
   } catch {
     // Sem debugger (DevTools aberto, chrome:// etc.): a navegação segue normal.
   }
@@ -67,7 +73,9 @@ export const tabsTools: ToolMap = {
     const url = typeof args.url === "string" && args.url.length > 0 ? args.url : "about:blank"
     // Criar aba nunca rouba o foco: a extensão trabalha em segundo plano.
     const wantsActive = args.active === true
-    const tabId = await ctx.tabs.createTab(ctx.sessionID, url, wantsActive)
+    const tabId = await ctx.tabs.createTab(ctx.sessionID, url, wantsActive, {
+      beforeNavigate: (targetTabId) => prepareCapture(ctx, targetTabId),
+    })
     const tab = await chrome.tabs.get(tabId).catch(() => undefined)
     const note =
       tab?.active === false

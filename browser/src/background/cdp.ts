@@ -48,6 +48,7 @@ interface TabState {
   page: boolean
   /** Emulação de foco ativa (aba em segundo plano recebendo input). */
   focusEmulated: boolean
+  mainFrameId: string
   domain: string
   url: string
   loaderId: string
@@ -109,6 +110,7 @@ export class Cdp {
         network: false,
         page: false,
         focusEmulated: false,
+        mainFrameId: "",
         domain: "",
         url: "",
         loaderId: "",
@@ -258,6 +260,21 @@ export class Cdp {
     const state = this.state(tabId)
     if (state.page) return
     await this.command(tabId, "Page.enable")
+    try {
+      const tree = await this.command<{
+        frameTree?: { frame?: { id?: string; loaderId?: string; url?: string } }
+      }>(tabId, "Page.getFrameTree")
+      const frame = tree?.frameTree?.frame
+      if (frame?.id) state.mainFrameId = frame.id
+      if (frame?.loaderId && !state.loaderId) state.loaderId = frame.loaderId
+      if (frame?.url && !state.url) {
+        state.url = frame.url
+        const domain = domainOf(frame.url)
+        if (domain) state.domain = domain
+      }
+    } catch {
+      // getFrameTree é só um atalho para saber o frame principal.
+    }
     state.page = true
   }
 
@@ -285,16 +302,24 @@ export class Cdp {
     tabId: number,
     expression: string,
     options: { awaitPromise?: boolean; timeoutMs?: number } = {},
-  ): Promise<{ value: unknown; description?: string; type?: string; exception?: string }> {
+  ): Promise<{ value: unknown; exception?: string }> {
     await this.enablePage(tabId)
     await this.enableRuntime(tabId)
     const result = await this.command<{
-      result?: { value?: unknown; description?: string; type?: string }
+      result?: {
+        type?: string
+        subtype?: string
+        className?: string
+        value?: unknown
+        description?: string
+        unserializableValue?: string
+        objectId?: string
+      }
       exceptionDetails?: { text?: string; exception?: { description?: string } }
     }>(tabId, "Runtime.evaluate", {
       expression,
       awaitPromise: options.awaitPromise ?? true,
-      returnByValue: true,
+      returnByValue: false,
       userGesture: true,
       timeout: options.timeoutMs,
     })
@@ -307,10 +332,55 @@ export class Cdp {
           t("cdp.jsUnknownError"),
       }
     }
-    return {
-      value: result.result?.value,
-      description: result.result?.description,
-      type: result.result?.type,
+    const remote = result.result
+    if (!remote || remote.type === "undefined") return { value: undefined }
+    if (remote.unserializableValue !== undefined) return { value: remote.unserializableValue }
+    if ("value" in remote) return { value: remote.value }
+    if (remote.type === "object" && remote.subtype === "null") return { value: null }
+    if (remote.type === "object" && remote.subtype === "node") {
+      return { value: remote.description ?? "[node]" }
+    }
+    if (remote.type === "function") return { value: remote.description ?? "[function]" }
+    if (!remote.objectId) return { value: remote.description ?? undefined }
+    try {
+      const serialized = await this.command<{ result?: { value?: unknown } }>(
+        tabId,
+        "Runtime.callFunctionOn",
+        {
+          objectId: remote.objectId,
+          functionDeclaration: `function () {
+            try {
+              const seen = new WeakSet();
+              const json = JSON.stringify(this, (key, value) => {
+                if (typeof value === "object" && value !== null) {
+                  if (seen.has(value)) return "[Circular]";
+                  seen.add(value);
+                }
+                return value;
+              });
+              return json === undefined ? String(this) : json;
+            } catch (error) {
+              return String(this);
+            }
+          }`,
+          returnByValue: true,
+          awaitPromise: true,
+        },
+      )
+      const raw = serialized.result?.value
+      if (typeof raw === "string") {
+        if (raw === "{}" && remote.description && remote.description !== "Object") {
+          return { value: remote.description }
+        }
+        try {
+          return { value: JSON.parse(raw) }
+        } catch {
+          return { value: raw }
+        }
+      }
+      return { value: raw }
+    } catch {
+      return { value: remote.description ?? undefined }
     }
   }
 
@@ -501,6 +571,11 @@ export class Cdp {
       )
       return
     }
+    if (method === "Page.frameStartedLoading") {
+      const frameId = typeof params.frameId === "string" ? params.frameId : ""
+      if (!state.mainFrameId || frameId === state.mainFrameId) this.resetCapture(state)
+      return
+    }
     if (method === "Page.frameNavigated") {
       const frame = params.frame as
         | { id?: string; url?: string; parentId?: string; loaderId?: string }
@@ -508,11 +583,8 @@ export class Cdp {
       if (!frame?.parentId) {
         // Documento novo: a emulação de foco não sobrevive à navegação.
         state.focusEmulated = false
-        const loaderId = typeof frame?.loaderId === "string" ? frame.loaderId : ""
-        if (state.loaderId && loaderId && loaderId !== state.loaderId) {
-          this.resetCapture(state)
-        }
-        if (loaderId) state.loaderId = loaderId
+        if (frame?.id) state.mainFrameId = frame.id
+        if (frame?.loaderId) state.loaderId = frame.loaderId
         if (frame?.url) {
           state.url = frame.url
           const next = domainOf(frame.url)

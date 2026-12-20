@@ -469,7 +469,7 @@ function install(): void {
     const max = Math.max(1, Math.min(Math.trunc(maxResults) || 20, 50))
     const root = document.body ?? document.documentElement
     if (!root) return []
-    const matches: Array<{ element: Element; score: number }> = []
+    const matches: Array<{ element: Element; score: number; allTokens: boolean }> = []
     let visited = 0
     const visit = (node: Element, depth: number): void => {
       if (depth > 30 || visited >= 20_000) return
@@ -494,13 +494,18 @@ function install(): void {
           else if (haystack.includes(token)) score += 1
         }
         if (score > 0 && interactive) score += 1
-        if (score > 0) matches.push({ element: node, score })
+        const allTokens = tokens.every((token) => haystack.includes(token))
+        if (allTokens) score += 4
+        if (score > 0) matches.push({ element: node, score, allTokens })
       }
       for (const child of Array.from(node.children)) visit(child, depth + 1)
     }
     visit(root, 0)
     matches.sort((a, b) => b.score - a.score)
-    const output = matches.slice(0, max).map(({ element }) => describe(element))
+    const preferred = tokens.length > 1 && matches.some((item) => item.allTokens)
+      ? matches.filter((item) => item.allTokens)
+      : matches
+    const output = preferred.slice(0, max).map(({ element }) => describe(element))
     pruneRefs()
     return output
   }

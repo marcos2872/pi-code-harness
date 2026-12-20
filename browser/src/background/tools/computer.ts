@@ -1,6 +1,7 @@
 import { clickRef, focusRef, hoverRef, isMainFrameRef, resolveRef, scrollRef } from "./a11y"
 import { hideOverlay } from "../overlay"
 import { withIndicator } from "./tabs"
+import { waitForLoad } from "../wait"
 import type { ToolContext, ToolMap, ToolResult } from "./types"
 import { num, requireString, truncate } from "./types"
 import { t } from "../../shared/i18n/runtime"
@@ -182,6 +183,9 @@ async function pointFor(
 async function adoptOpenerTabs(ctx: ToolContext, tabId: number): Promise<number[]> {
   const tab = await chrome.tabs.get(tabId).catch(() => undefined)
   if (!tab?.windowId) return []
+  if (tab.status === "loading") {
+    await waitForLoad(tabId).catch(() => undefined)
+  }
   const groupId = await ctx.tabs.groupOf(ctx.sessionID)
   if (groupId === null) return []
   const tabs = await chrome.tabs.query({ windowId: tab.windowId })
@@ -321,7 +325,7 @@ export const computerTools: ToolMap = {
         if (ref && !isMainFrameRef(ref)) {
           const result = await hoverRef(tabId, ref)
           if (!result.ok) throw new Error(result.error ?? "Falha no hover.")
-          return { content: `Hover em ${ref} (iframe, via eventos de DOM).` }
+          return { content: `Hovered at ${ref} (iframe, via DOM events).` }
         }
         const point = await pointFor(args, ctx, tabId)
         await ctx.cursor(tabId, point.x, point.y)
@@ -332,7 +336,7 @@ export const computerTools: ToolMap = {
           const fallback = await hoverRef(tabId, ref)
           if (!fallback.ok) throw new Error(fallback.error ?? "Falha no hover (DevTools aberto?).", { cause: error })
         }
-        return { content: `Hover em (${Math.round(point.x)}, ${Math.round(point.y)}).` }
+        return { content: `Hovered at (${Math.round(point.x)}, ${Math.round(point.y)}).` }
       })
     }
 
@@ -431,7 +435,7 @@ export const computerTools: ToolMap = {
       const value = result.value
       const text =
         value === undefined
-          ? (result.description ?? "undefined")
+          ? "undefined"
           : typeof value === "string"
             ? value
             : (JSON.stringify(value, null, 2) ?? String(value))

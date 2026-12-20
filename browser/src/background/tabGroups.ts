@@ -460,7 +460,10 @@ export class TabGroups {
     sessionID: string,
     url = "about:blank",
     active = false,
+    options: { beforeNavigate?: (tabId: number) => Promise<void> } = {},
   ): Promise<number> {
+    const beforeNavigate = options.beforeNavigate
+    const navigates = url !== "about:blank"
     return this.serialize(async () => {
       const records = await this.load();
       const record = records.find((item) => item.sessionID === sessionID);
@@ -484,12 +487,16 @@ export class TabGroups {
         // Nasce em segundo plano; ativar é decisão explícita do usuário.
         const created = await chrome.tabs.create({
           windowId: window?.id,
-          url,
+          url: navigates && beforeNavigate ? "about:blank" : url,
           active: false,
         });
         if (created.id === undefined) throw new Error(t("group.createTabFailed"));
         await this.createGroupLocked(sessionID, created.id);
-        if (url !== "about:blank") {
+        if (navigates) {
+          if (beforeNavigate) {
+            await beforeNavigate(created.id).catch(() => undefined);
+            await chrome.tabs.update(created.id, { url });
+          }
           await waitForLoad(created.id, { previousUrl: "about:blank" }).catch(() => undefined);
         }
         if (active) await activateTab(created.id, "open session tab");
@@ -506,8 +513,11 @@ export class TabGroups {
         main?.id !== undefined &&
         (isBlankUrl(mainUrl) || sameBaseUrl(mainUrl, url))
       ) {
+        if (navigates && beforeNavigate) {
+          await beforeNavigate(main.id).catch(() => undefined);
+        }
         await chrome.tabs.update(main.id, { url });
-        if (url !== "about:blank") {
+        if (navigates) {
           await waitForLoad(main.id, { previousUrl: mainUrl ?? "" }).catch(() => undefined);
         }
         if (active) await activateTab(main.id, "open session tab");
@@ -519,17 +529,21 @@ export class TabGroups {
         .catch(() => undefined);
       const tab = await chrome.tabs.create({
         windowId: source?.windowId,
-        url,
+        url: navigates && beforeNavigate ? "about:blank" : url,
         active: false,
       });
       if (tab.id === undefined) throw new Error(t("group.createTabFailed"));
       await chrome.tabs.group({ tabIds: [tab.id], groupId: current.groupId });
-      if (url !== "about:blank") {
-        await waitForLoad(tab.id, { previousUrl: "about:blank" }).catch(() => undefined);
-      }
       if (!tabs.some((item) => item.id === current.mainTabId)) {
         current.mainTabId = tab.id;
         await this.save();
+      }
+      if (navigates) {
+        if (beforeNavigate) {
+          await beforeNavigate(tab.id).catch(() => undefined);
+          await chrome.tabs.update(tab.id, { url });
+        }
+        await waitForLoad(tab.id, { previousUrl: "about:blank" }).catch(() => undefined);
       }
       if (active) await activateTab(tab.id, "open session tab");
       return tab.id;
