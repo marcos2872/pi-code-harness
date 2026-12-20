@@ -208,10 +208,11 @@ fi
 echo "→ registrando no Pi ($AGENT_DIR): $TARGET"
 "$PI_BIN" --agent-dir "$AGENT_DIR" install "$TARGET"
 
+sync_ai_memory
+sync_ponytail
+
 if [ "$MODE" = "copy" ]; then
-  sync_ai_memory
-  sync_ponytail
   echo "sync ok: cópia $SYNC_DIR instalada em $AGENT_DIR; ai-memory e ponytail instalados/atualizados (outros pacotes, skills e MCP preservados)"
 else
-  echo "sync-local ok: clone $ROOT_ABS instalado em $AGENT_DIR (outros pacotes, skills e MCP preservados)"
+  echo "sync-local ok: clone $ROOT_ABS instalado em $AGENT_DIR; ai-memory e ponytail instalados/atualizados (outros pacotes, skills e MCP preservados)"
 fi

@@ -15,8 +15,8 @@ Resolvido por `--agent-dir`, `PI_CODING_AGENT_DIR` ou `~/.pi/agent`:
 | `<agent-dir>/models-store.json` | Catálogo de modelos do Pi. |
 | `<agent-dir>/subagents.json` | Override global de modelo por subagente (`{ "models": { ... } }`). |
 | `<agent-dir>/agents/*.md` | Perfis globais de subagente (sobrescrevem os empacotados pelo nome). |
-| `<agent-dir>/extensions/ai-memory-pi.ts` | Extensão gerada pelo `ai-memory setup --agent pi` (instalada/atualizada pelo `make sync`). |
-| `<agent-dir>/git/github.com/DietrichGebert/ponytail` | Clone do pacote oficial do ponytail instalado/atualizado pelo `make sync` via `pi install`/`pi update`; a entrada npm legada (`npm:@dietrichgebert/ponytail`) é removida para evitar duplicação. |
+| `<agent-dir>/extensions/ai-memory-pi.ts` | Extensão gerada pelo `ai-memory setup --agent pi` (instalada/atualizada pelo `make sync`/`make sync-local`). |
+| `<agent-dir>/git/github.com/DietrichGebert/ponytail` | Clone do pacote oficial do ponytail instalado/atualizado pelo `make sync`/`make sync-local` via `pi install`/`pi update`; a entrada npm legada (`npm:@dietrichgebert/ponytail`) é removida para evitar duplicação. |
 
 ### Projeto (`.pi/` na raiz do projeto)
 
@@ -184,7 +184,7 @@ Templates do pacote: `plan.md`, `review.md`, `verify.md`. `/review` e `/verify` 
 
 | Variável | Escopo | Descrição |
 |---|---|---|
-| `PI_CODING_AGENT_DIR` | Pi/agentes/ai-memory | Agent dir alternativo (equivale a `--agent-dir`); resolve `auth.json`, `subagents.json`, `agents/` e o destino de `extensions/ai-memory-pi.ts` gerado pelo `make sync`. |
+| `PI_CODING_AGENT_DIR` | Pi/agentes/ai-memory | Agent dir alternativo (equivale a `--agent-dir`); resolve `auth.json`, `subagents.json`, `agents/` e o destino de `extensions/ai-memory-pi.ts` gerado pelo `make sync`/`make sync-local`. |
 | `PONYTAIL_DEFAULT_MODE` | ponytail (pacote Pi) | Nível inicial do ponytail (`lite`, `full`, `ultra`, `off`; default `full`); também configurável em `~/.config/ponytail/config.json` (`defaultMode`). |
 | `PI_SUBAGENT_*` | interno dos filhos | `PI_SUBAGENT_AGENT`, `PI_SUBAGENT_NAME`, `PI_SUBAGENT_ALLOWED`, `PI_SUBAGENT_SESSION`, `PI_SUBAGENT_ID`, `PI_SUBAGENT_AUTO_EXIT`, `PI_SUBAGENT_INBOX`, `PI_SUBAGENT_ACTIVITY_FILE`, `PI_SUBAGENT_SURFACE`, `PI_SUBAGENT_SHELL_READY_DELAY_MS` (delay opcional de shell ready em ms) são definidos pelo `subagents` ao iniciar/retomar filhos. |
 | `PI_CLAUDE_SENTINEL` | exceção funcional | Sentinela para o backend opcional `cli: "claude"` do `pi/subagents`. |
