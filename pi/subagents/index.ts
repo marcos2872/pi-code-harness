@@ -250,6 +250,17 @@ function getToolExtensionPath(tool: string): string | undefined {
     const nosso = join(SUBAGENTS_DIR, "../extensions/web-fetch.ts");
     if (existsSync(nosso)) return nosso;
   }
+  // pi-web-access instalado via npm no agent dir (pi install npm:pi-web-access).
+  if (tool === "web_search" && !existsSync(map.web_search)) {
+    const npmExt = join(
+      getAgentConfigDir(),
+      "npm",
+      "node_modules",
+      "pi-web-access",
+      "dist",
+    );
+    if (existsSync(npmExt)) return npmExt;
+  }
   // Prefer the built-in path, but fall back to a runtime-registered extension
   // when that path no longer exists on disk (e.g. a built-in tool extension
   // was disabled/removed but a project-local extension re-registered it).

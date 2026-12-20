@@ -40,7 +40,7 @@ test("Explore and Plan profiles are read-only", () => {
   for (const file of ["Explore.md", "Plan.md"]) {
     const { fields } = parseAgent(file);
     const tools = fields.tools.split(",").map((tool) => tool.trim());
-    assert.deepEqual(tools, ["read", "grep", "find", "ls"], `${file} tools`);
+    assert.deepEqual(tools, ["read", "grep", "find", "ls", "web_search"], `${file} tools`);
     assert.ok(!tools.includes("edit"));
     assert.ok(!tools.includes("write"));
     assert.ok(!tools.includes("bash"));
@@ -52,6 +52,7 @@ test("general-purpose can delegate to read-only agents; fork inherits context", 
   const general = parseAgent("general-purpose.md");
   assert.ok(general.fields.tools.split(",").map((t) => t.trim()).includes("edit"));
   assert.ok(general.fields.tools.split(",").map((t) => t.trim()).includes("bash"));
+  assert.ok(general.fields.tools.split(",").map((t) => t.trim()).includes("web_search"));
   assert.deepEqual(
     general.fields.subagent_agents.split(",").map((a) => a.trim()),
     ["Explore", "Plan"],
@@ -62,6 +63,7 @@ test("general-purpose can delegate to read-only agents; fork inherits context", 
   const fork = parseAgent("fork.md");
   assert.equal(fork.fields["session-mode"], "fork");
   assert.match(fork.body, /inherit/i);
+  assert.ok(fork.fields.tools.split(",").map((t) => t.trim()).includes("web_search"));
   assert.ok(!fork.fields.subagent_agents, "fork does not re-delegate");
 });
 

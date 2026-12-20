@@ -49,6 +49,12 @@ Parâmetro: `url` (string). Retorna markdown legível com cabeçalho de título/
 - Fallback: quando a extração HTTP falha (conteúdo JS/incompleto/erro de extração), tenta `https://r.jina.ai/<url>` com timeout de 30 s.
 - Erros retornam `Error` com detalhes e sugestão de URL alternativa/`web_search`; não há cache.
 
+### `web_search`, `fetch_content` e `source_check` (pi-web-access)
+Fornecidas pelo pacote externo `pi-web-access`, instalado/atualizado pelo `make sync`/`make sync-local` (`npm:pi-web-access`).
+
+- Sem configuração usa a busca keyless do MCP da Exa (a query sai para a Exa); provedores pagos opcionais ficam em `~/.pi/agent/web-search.json`.
+- Os perfis empacotados incluem `web_search`; o filho carrega a extensão de `<agent-dir>/npm/node_modules/pi-web-access/dist` com `--no-extensions` + `-e`.
+
 ### `ask_question`
 Disponível apenas no processo filho de subagente (`PI_SUBAGENT_SESSION` definido). Envia uma pergunta ao orquestrador (arquivo `<sessionFile>.ask`), suprime o auto-exit naquele turno e mantém a sessão aberta; a resposta chega como próxima mensagem via `subagent_message`. Uso incorreto fora de filho lança erro explicativo.
 
@@ -140,10 +146,10 @@ Perfis empacotados em `pi/agents/` (projeto em `.pi/agents/` e global em `<agent
 
 | Perfil | Descrição | Tools | Delegação / modo |
 |---|---|---|---|
-| `Explore` | Busca rápida somente leitura de código, símbolos e referências. | `read, grep, find, ls` | `auto-exit: true`; `system-prompt: append`. |
-| `Plan` | Arquiteto de software somente leitura; devolve plano numerado. | `read, grep, find, ls` | `auto-exit: true`; `system-prompt: append`. |
-| `general-purpose` | Trabalho de codificação completo, autônomo, com verificação. | `read, write, edit, bash, grep, find, ls, web_fetch` | Pode delegar a `Explore`/`Plan` (`subagent_agents`); `auto-exit: true`. |
-| `fork` | Fork da conversa atual que compartilha contexto. | `read, write, edit, bash, grep, find, ls, web_fetch` | `session-mode: fork`; não re-delega; `auto-exit: true`. |
+| `Explore` | Busca rápida somente leitura de código, símbolos e referências. | `read, grep, find, ls, web_search` | `auto-exit: true`; `system-prompt: append`. |
+| `Plan` | Arquiteto de software somente leitura; devolve plano numerado. | `read, grep, find, ls, web_search` | `auto-exit: true`; `system-prompt: append`. |
+| `general-purpose` | Trabalho de codificação completo, autônomo, com verificação. | `read, write, edit, bash, grep, find, ls, web_fetch, web_search` | Pode delegar a `Explore`/`Plan` (`subagent_agents`); `auto-exit: true`. |
+| `fork` | Fork da conversa atual que compartilha contexto. | `read, write, edit, bash, grep, find, ls, web_fetch, web_search` | `session-mode: fork`; não re-delega; `auto-exit: true`. |
 
 Campos de frontmatter suportados e precedência de modelo estão em [Configuração](configuracao.md).
 

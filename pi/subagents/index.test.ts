@@ -703,7 +703,13 @@ test("getToolExtensionPath e registerToolExtension", () => {
   const webFetchFallback = T.getToolExtensionPath("web_fetch");
   assert.ok(webFetchFallback?.endsWith("/pi/extensions/web-fetch.ts"));
 
-  // web_search configurada no agentDir é preferida.
+  // web_search sem extensão local cai no pacote npm pi-web-access do agentDir.
+  const npmWebDir = join(agentDir, "npm", "node_modules", "pi-web-access", "dist");
+  mkdirSync(npmWebDir, { recursive: true });
+  writeFileSync(join(npmWebDir, "index.js"), "export {};\n", "utf8");
+  assert.equal(T.getToolExtensionPath("web_search"), npmWebDir);
+
+  // web_search configurada no agentDir é preferida ao pacote npm.
   const webSearchDir = join(agentDir, "extensions", "web-search");
   mkdirSync(webSearchDir, { recursive: true });
   const webSearchFile = join(webSearchDir, "index.ts");
