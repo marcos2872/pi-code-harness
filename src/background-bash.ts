@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Box, MouseRegion, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 export interface BackgroundResult {
@@ -113,6 +114,38 @@ ${body}
 </task-notification>`;
 }
 
+interface NotificationFields {
+  status: string;
+  exitCode: string;
+  command: string;
+  output: string;
+}
+
+function parseNotification(content: string): NotificationFields {
+  const field = (tag: string) =>
+    content.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1] ?? "";
+  const output = content.match(/<output>\n?([\s\S]*?)\n?<\/output>\s*<\/task-notification>/)?.[1] ?? "";
+  return {
+    status: field("status"),
+    exitCode: field("exit-code"),
+    command: field("command"),
+    output,
+  };
+}
+
+const PREVIEW_HEAD_TAIL_LINES = 5;
+
+export function truncateOutputPreview(output: string): string {
+  const lines = output.split(/\r?\n/);
+  if (lines.length <= PREVIEW_HEAD_TAIL_LINES * 2) return output;
+  const omitted = lines.length - PREVIEW_HEAD_TAIL_LINES * 2;
+  return [
+    ...lines.slice(0, PREVIEW_HEAD_TAIL_LINES),
+    `… ${omitted} lines omitted …`,
+    ...lines.slice(-PREVIEW_HEAD_TAIL_LINES),
+  ].join("\n");
+}
+
 export function installBackgroundBash(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "bash_background",
@@ -144,5 +177,51 @@ export function installBackgroundBash(pi: ExtensionAPI): void {
         details: { id, command: params.command },
       };
     },
+  });
+
+  if (typeof pi.registerMessageRenderer !== "function") return;
+  pi.registerMessageRenderer("pi-code.bash-background", (message, options, theme) => {
+    const content = typeof message.content === "string"
+      ? message.content
+      : message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
+    const data = parseNotification(content);
+    const failed = data.status !== "completed" || (data.exitCode !== "" && data.exitCode !== "0");
+    const bgFn = failed
+      ? (text: string) => theme.bg("toolErrorBg", text)
+      : (text: string) => theme.bg("toolSuccessBg", text);
+    const icon = failed ? theme.fg("error", "✗") : theme.fg("success", "✓");
+    const statusLabel = data.status || "completed";
+    const exitTag = data.exitCode ? ` · exit ${data.exitCode}` : "";
+    const header = `${icon} ${theme.fg("toolTitle", theme.bold("background"))} ${theme.fg("dim", `— ${statusLabel}${exitTag}`)}`;
+    const commandLine = data.command ? theme.fg("dim", `$ ${data.command.split("\n")[0]}`) : "";
+    const expandHint = typeof options.keyHint === "function"
+      ? options.keyHint("app.tools.expand", "to expand")
+      : "click to expand";
+    const collapseHint = typeof options.keyHint === "function"
+      ? options.keyHint("app.tools.expand", "to collapse")
+      : "click to collapse";
+
+    const box = new Box(options.outputPad ?? 1, 1, bgFn);
+    let expanded = options.expanded ?? false;
+    const redraw = () => {
+      box.clear();
+      const lines = [header];
+      if (commandLine) lines.push(commandLine);
+      if (expanded) {
+        lines.push("", truncateOutputPreview(data.output || "(no output)"));
+        lines.push("", theme.fg("muted", collapseHint));
+      } else {
+        lines.push(theme.fg("muted", expandHint));
+      }
+      box.addChild(new Text(lines.join("\n"), 0, 0));
+    };
+    redraw();
+
+    return new MouseRegion(box, (event) => {
+      if (event.type !== "click" || event.button !== "left") return undefined;
+      expanded = !expanded;
+      redraw();
+      return { handled: true };
+    });
   });
 }

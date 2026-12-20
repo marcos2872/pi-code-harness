@@ -5,7 +5,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import piCodeHarness from "../src/index.ts";
-import { installBackgroundBash, runBackgroundCommand } from "../src/background-bash.ts";
+import {
+  installBackgroundBash,
+  runBackgroundCommand,
+  truncateOutputPreview,
+} from "../src/background-bash.ts";
 import { ensureToolSearchActive, installDeferredTools } from "../src/deferred.ts";
 import { installSkills, resolveSkillContent } from "../src/skills.ts";
 import { installCompaction } from "../src/compaction.ts";
@@ -111,6 +115,51 @@ test("bash_background notifications cover empty output, failures and missing sen
     if (prevNpmPrefix !== undefined) process.env.npm_config_prefix = prevNpmPrefix;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("bash_background notification renders collapsed and toggles preview on click", () => {
+  let renderer: any;
+  const pi: any = {
+    registerTool: () => {},
+    registerMessageRenderer: (type: string, fn: any) => {
+      assert.equal(type, "pi-code.bash-background");
+      renderer = fn;
+    },
+  };
+  installBackgroundBash(pi);
+
+  const theme = {
+    fg: (_color: string, text: string) => String(text),
+    bold: (text: string) => String(text),
+    bg: (_color: string, text: string) => String(text),
+  };
+  const lines = Array.from({ length: 20 }, (_, i) => `line-${i + 1}`).join("\n");
+  const message = {
+    content: `<task-notification>\n<task-id>bg-1</task-id>\n<status>completed</status>\n<exit-code>0</exit-code>\n<command>make test</command>\n<output>\n${lines}\n</output>\n</task-notification>`,
+  };
+  const comp = renderer(message, { expanded: false, outputPad: 1 }, theme);
+
+  const collapsed = comp.render(80).join("\n");
+  assert.match(collapsed, /background/);
+  assert.match(collapsed, /completed/);
+  assert.match(collapsed, /to expand/);
+  assert.doesNotMatch(collapsed, /line-1/);
+
+  const click = { type: "click", button: "left", x: 0, y: 0, width: 80, height: 10 };
+  assert.deepEqual(comp.handleMouse(click), { handled: true });
+  const expanded = comp.render(80).join("\n");
+  assert.match(expanded, /line-1/);
+  assert.match(expanded, /line-5/);
+  assert.match(expanded, /10 lines omitted/);
+  assert.match(expanded, /line-16/);
+  assert.match(expanded, /line-20/);
+  assert.doesNotMatch(expanded, /line-10/);
+  assert.match(expanded, /to collapse/);
+
+  comp.handleMouse(click);
+  const collapsedAgain = comp.render(80).join("\n");
+  assert.doesNotMatch(collapsedAgain, /line-1/);
+  assert.equal(truncateOutputPreview("a\nb"), "a\nb");
 });
 
 test("deferred tools handle missing APIs, no-op activation and all harness tools", async () => {
