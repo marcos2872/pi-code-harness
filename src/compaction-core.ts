@@ -4,12 +4,16 @@ export interface CompactionPromptInput {
   conversationText: string;
   previousSummary?: string;
   turnPrefixText?: string;
+  customInstructions?: string;
 }
 
 export function buildCompactionPrompt(input: CompactionPromptInput): string {
   const previous = input.previousSummary ? `\n\nPrevious summary for context:\n${input.previousSummary}` : "";
   const prefix = input.turnPrefixText
     ? `\n\nCurrent user-message prefix (early part of the split turn):\n${input.turnPrefixText}`
+    : "";
+  const instructions = input.customInstructions?.trim()
+    ? `\n\nAdditional instructions for this summary:\n${input.customInstructions.trim()}`
     : "";
 
   return `Your task is to create a detailed summary of the conversation so far. This summary will be placed at the start of a continuing session; newer messages that build on this context will follow after your summary (you do not see them here). Summarize thoroughly so that someone reading only your summary and then the newer messages can fully understand what happened and continue the work.
@@ -33,7 +37,7 @@ Only include facts supported by the conversation; clearly mark anything uncertai
 Conversation to summarize:
 <conversation>
 ${input.conversationText}
-</conversation>${previous}${prefix}`;
+</conversation>${previous}${prefix}${instructions}`;
 }
 
 export interface CompactionHookDeps {
@@ -62,17 +66,20 @@ export async function compactWithClaudePrompt(
     const model = ctx.model;
     if (!model || !ctx.modelRegistry?.complete) return undefined;
 
-    const allMessages = [
-      ...(preparation.messagesToSummarize ?? []),
-      ...(preparation.turnPrefixMessages ?? []),
-    ];
-    if (allMessages.length === 0 && !preparation.previousSummary) return undefined;
+    const conversationMessages = preparation.messagesToSummarize ?? [];
+    const prefixMessages = preparation.turnPrefixMessages ?? [];
+    if (conversationMessages.length === 0 && prefixMessages.length === 0 && !preparation.previousSummary) {
+      return undefined;
+    }
 
-    const conversationText = deps.serializeConversation(deps.convertToLlm(allMessages));
+    const conversationText = deps.serializeConversation(deps.convertToLlm(conversationMessages));
+    const turnPrefixText =
+      prefixMessages.length > 0 ? deps.serializeConversation(deps.convertToLlm(prefixMessages)) : undefined;
     const prompt = buildCompactionPrompt({
       conversationText,
       previousSummary: preparation.previousSummary,
-      turnPrefixText: undefined,
+      turnPrefixText,
+      customInstructions: event.customInstructions,
     });
 
     const response = await ctx.modelRegistry.complete(

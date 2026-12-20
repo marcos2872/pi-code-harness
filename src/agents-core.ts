@@ -78,9 +78,19 @@ export interface AgentSpawnInput {
   cwd?: string;
 }
 
+export function modelSpec(model?: { provider?: string; id?: string; name?: string } | null): string | undefined {
+  if (!model) return undefined;
+  const id = model.id ?? model.name;
+  if (!id) return undefined;
+  return model.provider ? `${model.provider}/${id}` : id;
+}
+
 export function buildAgentArgs(input: AgentSpawnInput): string[] {
   const args = ["--print"];
-  if (input.profile.name === "fork" && input.sessionFile) {
+  if (input.profile.name === "fork") {
+    if (!input.sessionFile) {
+      throw new Error("fork subagent requires an active session file");
+    }
     args.push("--fork", input.sessionFile);
   } else {
     args.push("--no-session");

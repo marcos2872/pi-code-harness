@@ -4,7 +4,8 @@ import { isSafePlanCommand } from "./plan-mode-core.ts";
 
 const PLAN_ENTRY = "claude-harness.plan-mode";
 const WRITE_TOOLS = new Set(["edit", "write"]);
-const SHELL_TOOLS = new Set(["bash", "powershell"]);
+const SHELL_TOOLS = new Set(["bash", "powershell", "bash_background"]);
+const READ_ONLY_AGENTS = new Set(["Explore", "Plan"]);
 
 const ExitPlanParams = Type.Object({
   plan: Type.String({ description: "The complete implementation plan to present for approval" }),
@@ -60,6 +61,7 @@ export function installPlanMode(pi: ExtensionAPI): void {
     plan = typeof latest?.plan === "string" ? latest.plan : "";
     toolsBefore = Array.isArray(latest?.toolsBefore) ? latest.toolsBefore : undefined;
     if (enabled) applyReadOnly();
+    else restoreTools();
     setStatus(ctx);
   };
 
@@ -124,6 +126,16 @@ export function installPlanMode(pi: ExtensionAPI): void {
         block: true,
         reason: `Plan mode is active: ${event.toolName} is disabled until the user approves the plan.`,
       };
+    }
+    if (event.toolName === "agent") {
+      const subtype = (event.input as { subagent_type?: unknown }).subagent_type;
+      if (typeof subtype !== "string" || !READ_ONLY_AGENTS.has(subtype)) {
+        return {
+          block: true,
+          reason: "Plan mode is active: only read-only agents (Explore, Plan) are allowed.",
+        };
+      }
+      return undefined;
     }
     if (SHELL_TOOLS.has(event.toolName)) {
       const command = (event.input as { command?: unknown }).command;

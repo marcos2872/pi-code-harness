@@ -36,7 +36,7 @@ function renderTools(tools: ToolListing[], guidelines: string[]): string {
 }
 
 export function buildClaudePrompt(options: ClaudePromptOptions = {}): string {
-  return TEMPLATE.replace("{{TOOLS}}", renderTools(options.tools ?? [], options.guidelines ?? []));
+  return TEMPLATE.replace("{{TOOLS}}", () => renderTools(options.tools ?? [], options.guidelines ?? []));
 }
 
 /** Build the tool listing from Pi's systemPromptOptions (selected/visible tools only). */

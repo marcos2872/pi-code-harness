@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { buildAgentArgs, getAgentProfile, truncateAgentOutput } from "./agents-core.ts";
+import { buildAgentArgs, getAgentProfile, modelSpec, truncateAgentOutput } from "./agents-core.ts";
 
 const EXTENSION_ENTRY = fileURLToPath(new URL("./index.ts", import.meta.url));
 
@@ -16,6 +16,7 @@ const AgentParams = Type.Object({
     }),
   ),
   model: Type.Optional(Type.String({ description: "Optional provider/model override" })),
+  thinking: Type.Optional(Type.String({ description: "Optional thinking level override" })),
   run_in_background: Type.Optional(
     Type.Boolean({ description: "Run in background and return immediately; a notification arrives when done" }),
   ),
@@ -29,7 +30,18 @@ interface ChildResult {
 
 function runPi(cmd: string, args: string[], cwd: string, signal?: AbortSignal): Promise<ChildResult> {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+    const detached = process.platform !== "win32";
+    const child = spawn(cmd, args, { cwd, env: process.env, stdio: ["ignore", "pipe", "pipe"], detached });
+    const killTree = (sig: NodeJS.Signals) => {
+      try {
+        if (detached && child.pid) process.kill(-child.pid, sig);
+        else child.kill(sig);
+      } catch {
+        try {
+          child.kill(sig);
+        } catch {}
+      }
+    };
     let stdout = "";
     let stderr = "";
     const append = (current: string, chunk: Buffer) => {
@@ -41,12 +53,12 @@ function runPi(cmd: string, args: string[], cwd: string, signal?: AbortSignal): 
     let timedOut = false;
     const timeout = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGTERM");
-      setTimeout(() => child.kill("SIGKILL"), 2000).unref?.();
+      killTree("SIGTERM");
+      setTimeout(() => killTree("SIGKILL"), 2000).unref?.();
     }, 600_000);
     const onAbort = () => {
-      child.kill("SIGTERM");
-      setTimeout(() => child.kill("SIGKILL"), 2000).unref?.();
+      killTree("SIGTERM");
+      setTimeout(() => killTree("SIGKILL"), 2000).unref?.();
     };
     if (signal) {
       if (signal.aborted) onAbort();
@@ -89,7 +101,8 @@ export function installAgents(pi: ExtensionAPI): void {
       const args = buildAgentArgs({
         profile,
         prompt: params.prompt,
-        model: params.model,
+        model: params.model ?? modelSpec(ctx.model),
+        thinking: params.thinking ?? ctx.thinkingLevel,
         sessionFile,
         extensionEntry: EXTENSION_ENTRY,
       });

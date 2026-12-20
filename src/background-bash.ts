@@ -27,11 +27,23 @@ export function runBackgroundCommand(
   const shell = options.shell || "bash";
 
   const done = new Promise<BackgroundResult>((resolve) => {
+    const detached = process.platform !== "win32";
     const child = spawn(shell, ["-lc", command], {
       cwd: options.cwd,
       env: process.env,
       stdio: ["ignore", "pipe", "pipe"],
+      detached,
     });
+    const killTree = (sig: NodeJS.Signals) => {
+      try {
+        if (detached && child.pid) process.kill(-child.pid, sig);
+        else child.kill(sig);
+      } catch {
+        try {
+          child.kill(sig);
+        } catch {}
+      }
+    };
     let output = "";
     const append = (chunk: Buffer) => {
       output += chunk.toString("utf8");
@@ -43,8 +55,8 @@ export function runBackgroundCommand(
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGTERM");
-      setTimeout(() => child.kill("SIGKILL"), 2000).unref?.();
+      killTree("SIGTERM");
+      setTimeout(() => killTree("SIGKILL"), 2000).unref?.();
     }, timeoutMs);
 
     child.on("error", (err) => {

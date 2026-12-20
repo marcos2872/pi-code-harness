@@ -90,3 +90,28 @@ test("installReminders injects context once and registers resource paths", async
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("installReminders only lists deferred tools and agents that are registered", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-claude-rem-filter-"));
+  try {
+    const handlers: Record<string, Function[]> = {};
+    const fakePi: any = {
+      on: (name: string, fn: Function) => {
+        (handlers[name] ??= []).push(fn);
+        return () => {};
+      },
+      getAllTools: () => [{ name: "read" }, { name: "tool_search" }, { name: "task_create" }],
+    };
+    installReminders(fakePi);
+    const ctx: any = { cwd: dir, model: { name: "m", id: "m1", provider: "p" } };
+    await handlers.session_start[0]({}, ctx);
+    const event: any = { systemPromptOptions: { sections: {} } };
+    await handlers.before_agent_start[0](event, ctx);
+    const text = event.systemPromptOptions.sections.claude_context;
+    assert.match(text, /task_create/);
+    assert.doesNotMatch(text, /bash_background/);
+    assert.doesNotMatch(text, /Available agent types/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

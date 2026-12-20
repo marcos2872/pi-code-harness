@@ -53,3 +53,8 @@ test("toolsFromSystemPromptOptions hides tools and preserves snippets", () => {
     { name: "bash", snippet: "Execute shell commands" },
   ]);
 });
+
+test("buildClaudePrompt keeps dollar sequences from tool snippets literal", () => {
+  const prompt = buildClaudePrompt({ tools: [{ name: "x", snippet: "cost $& and $'" }] });
+  assert.ok(prompt.includes("- x: cost $& and $'"));
+});

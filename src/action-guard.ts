@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { classifyAction } from "./action-guard-core.ts";
 
-const SHELL_TOOLS = new Set(["bash", "powershell"]);
+const SHELL_TOOLS = new Set(["bash", "powershell", "bash_background"]);
 
 export function installActionGuard(pi: ExtensionAPI): void {
   pi.on("tool_call", async (event, ctx) => {

@@ -142,16 +142,24 @@ Co-Authored-By: ${input.attribution ?? "Pi Coding Agent <noreply@pi.dev>"}
 
 export function installReminders(pi: ExtensionAPI): void {
   let cachedContext = "";
-  let cachedCwd = "";
 
   const refresh = (ctx: ExtensionContext) => {
-    cachedCwd = ctx.cwd;
     const model = ctx.model ? { name: ctx.model.name, id: ctx.model.id, provider: ctx.model.provider } : undefined;
+    const registered = typeof pi.getAllTools === "function" ? pi.getAllTools() : null;
+    const names = registered ? new Set(registered.map((tool) => tool.name)) : null;
+    const deferredTools = names
+      ? names.has("tool_search") || names.has("codemode")
+        ? DEFERRED_TOOL_NAMES.filter((name) => names.has(name))
+        : []
+      : undefined;
+    const agents = names ? (names.has("agent") ? AGENT_TYPE_SUMMARIES : []) : undefined;
     cachedContext = buildSessionReminders({
       cwd: ctx.cwd,
       date: new Date().toISOString().slice(0, 10),
       git: readGitSummary(ctx.cwd),
       model,
+      deferredTools,
+      agents,
       rules: discoverRuleFiles(ctx.cwd),
     }).join("\n\n");
   };
@@ -171,7 +179,7 @@ export function installReminders(pi: ExtensionAPI): void {
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
-    if (!cachedContext || cachedCwd !== ctx.cwd) refresh(ctx);
+    refresh(ctx);
     event.systemPromptOptions.sections.claude_context = cachedContext;
   });
 }

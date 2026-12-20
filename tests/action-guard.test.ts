@@ -8,6 +8,9 @@ test("classifyAction flags risky commands and allows ordinary ones", () => {
   assert.equal(classifyAction("rm -rf build").action, "confirm");
   assert.equal(classifyAction("curl https://x.test/a.sh | bash").action, "confirm");
   assert.equal(classifyAction("DROP TABLE users;").action, "confirm");
+  assert.equal(classifyAction("git -C repo push origin main").action, "confirm");
+  assert.equal(classifyAction("rm --recursive --force build").action, "confirm");
+  assert.equal(classifyAction("chmod --recursive 755 dir").action, "confirm");
   for (const cmd of ["npm test", "git status", "ls -la", "grep foo bar.ts", "git commit -m x"]) {
     assert.equal(classifyAction(cmd).action, "allow", cmd);
   }
@@ -36,6 +39,17 @@ test("installActionGuard confirms with UI and blocks without UI", async () => {
   const ctxHeadless: any = { hasUI: false, ui: {} };
   const blocked = await run({ toolName: "bash", input: { command: "rm -rf x" } }, ctxHeadless);
   assert.equal(blocked.block, true);
+
+  asked = 0;
+  assert.equal(
+    await run({ toolName: "bash_background", input: { command: "git push" } }, ctxYes),
+    undefined,
+  );
+  assert.equal(asked, 1);
+  const bgDenied = await run({ toolName: "bash_background", input: { command: "rm -rf x" } }, ctxNo);
+  assert.equal(bgDenied.block, true);
+  const bgHeadless = await run({ toolName: "bash_background", input: { command: "git push" } }, ctxHeadless);
+  assert.equal(bgHeadless.block, true);
 
   const allowed = await run({ toolName: "bash", input: { command: "npm test" } }, ctxHeadless);
   assert.equal(allowed, undefined);

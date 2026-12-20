@@ -1,5 +1,6 @@
 const UNSAFE_TOKENS: RegExp[] = [
   /[;&|<>`]|\$\(|\n|\r/,
+  /--output(?:=|\b)/i,
   /\brm\b/i,
   /\brmdir\b/i,
   /\bmv\b/i,
@@ -67,8 +68,6 @@ const SAFE_COMMANDS: RegExp[] = [
   /^\s*ps\b/,
   /^\s*free\b/,
   /^\s*jq\b/,
-  /^\s*sed\s+-n\b/,
-  /^\s*awk\b/,
   /^\s*bat\b/,
   /^\s*eza\b/,
   /^\s*git\s+(?:status|log|diff|show|ls-files|rev-parse|describe)\b/,

@@ -4,10 +4,10 @@ import { isSafePlanCommand } from "../src/plan-mode-core.ts";
 import { installPlanMode } from "../src/plan-mode.ts";
 
 test("isSafePlanCommand allows read-only commands and blocks writes/chains", () => {
-  for (const cmd of ["ls -la", "git status", "git log -5 --oneline", "cat a.txt", "grep -r foo src", "rg foo", "find . -name '*.ts'", "git branch", "npm list", "sed -n '1,10p' a.txt"]) {
+  for (const cmd of ["ls -la", "git status", "git log -5 --oneline", "cat a.txt", "grep -r foo src", "rg foo", "find . -name '*.ts'", "git branch", "npm list"]) {
     assert.equal(isSafePlanCommand(cmd), true, cmd);
   }
-  for (const cmd of ["rm -rf x", "git commit -m x", "npm install", "echo hi > a.txt", "ls && rm x", "find . -delete", "sed -i s/a/b/ f", "git checkout -- a", "node -e '1'", "cat \"$(pwd)\""]) {
+  for (const cmd of ["rm -rf x", "git commit -m x", "npm install", "echo hi > a.txt", "ls && rm x", "find . -delete", "sed -i s/a/b/ f", "sed -n '1w /tmp/x' a.txt", "awk 'BEGIN{print 1 > \"/tmp/x\"}'", "git diff --output=/tmp/x", "git checkout -- a", "node -e '1'", "cat \"$(pwd)\"", "sed -n '1,10p' a.txt"]) {
     assert.equal(isSafePlanCommand(cmd), false, cmd);
   }
 });
@@ -91,4 +91,70 @@ test("plan mode denies exit without UI unless auto-approve flag is set", async (
   const approved = await f.tools.get("exit_plan_mode").execute("3", { plan: "1. X" }, undefined, undefined, c);
   assert.match(approved.content[0].text, /approved/i);
   assert.ok(f.getActive().includes("edit"));
+});
+
+test("plan mode blocks non-read-only agents and unsafe bash_background commands", async () => {
+  const f = fakePi();
+  installPlanMode(f.pi);
+  const c = ctx(false);
+  await f.handlers.session_start[0]({}, c);
+  await f.tools.get("enter_plan_mode").execute("1", {}, undefined, undefined, c);
+
+  const blockedAgent = await f.handlers.tool_call[0](
+    { toolName: "agent", input: { description: "x", prompt: "y", subagent_type: "general-purpose" } },
+    c,
+  );
+  assert.equal(blockedAgent.block, true);
+  const defaultAgent = await f.handlers.tool_call[0](
+    { toolName: "agent", input: { description: "x", prompt: "y" } },
+    c,
+  );
+  assert.equal(defaultAgent.block, true);
+  const explore = await f.handlers.tool_call[0](
+    { toolName: "agent", input: { description: "x", prompt: "y", subagent_type: "Explore" } },
+    c,
+  );
+  assert.equal(explore, undefined);
+
+  const bgSafe = await f.handlers.tool_call[0](
+    { toolName: "bash_background", input: { command: "ls -la" } },
+    c,
+  );
+  assert.equal(bgSafe, undefined);
+  const bgUnsafe = await f.handlers.tool_call[0](
+    { toolName: "bash_background", input: { command: "rm -rf x" } },
+    c,
+  );
+  assert.equal(bgUnsafe.block, true);
+});
+
+test("plan mode restores edit/write when session_tree moves to a disabled branch", async () => {
+  const f = fakePi();
+  installPlanMode(f.pi);
+  const c = ctx(true, true);
+  const enabledBranch: any[] = [
+    {
+      type: "custom",
+      customType: "claude-harness.plan-mode",
+      data: { enabled: true, plan: "", toolsBefore: ["read", "bash", "edit", "write", "grep"] },
+    },
+  ];
+  c.sessionManager = { getBranch: () => enabledBranch };
+  await f.handlers.session_tree[0]({}, c);
+  assert.ok(!f.getActive().includes("edit"));
+  assert.ok(!f.getActive().includes("write"));
+
+  const disabledCtx = ctx(true, true);
+  disabledCtx.sessionManager = {
+    getBranch: () => [
+      {
+        type: "custom",
+        customType: "claude-harness.plan-mode",
+        data: { enabled: false },
+      },
+    ],
+  };
+  await f.handlers.session_tree[0]({}, disabledCtx);
+  assert.ok(f.getActive().includes("edit"));
+  assert.ok(f.getActive().includes("write"));
 });

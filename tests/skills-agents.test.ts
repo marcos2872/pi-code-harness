@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installSkills, resolveSkillContent } from "../src/skills.ts";
-import { AGENT_PROFILES, buildAgentArgs, getAgentProfile, truncateAgentOutput } from "../src/agents-core.ts";
+import { AGENT_PROFILES, buildAgentArgs, getAgentProfile, modelSpec, truncateAgentOutput } from "../src/agents-core.ts";
 import { installAgents } from "../src/agents.ts";
 import { installBackgroundBash, runBackgroundCommand } from "../src/background-bash.ts";
 import { installDeferredTools } from "../src/deferred.ts";
@@ -75,6 +75,12 @@ test("agent profiles and CLI args adapt to Pi", () => {
     sessionFile: "/tmp/session.jsonl",
   });
   assert.deepEqual(forkArgs.slice(0, 4), ["--print", "--fork", "/tmp/session.jsonl", "--tools"]);
+  assert.throws(
+    () => buildAgentArgs({ profile: getAgentProfile("fork"), prompt: "continue" }),
+    /requires an active session file/,
+  );
+  assert.equal(modelSpec({ provider: "opencode-go", id: "deepseek-v4.1-flash" }), "opencode-go/deepseek-v4.1-flash");
+  assert.equal(modelSpec(undefined), undefined);
   assert.equal(truncateAgentOutput("abcdef", 3), "abc\n\n[Output truncated at 3 characters; 3 more chars omitted]");
 });
 
@@ -98,6 +104,18 @@ test("runBackgroundCommand runs a command and captures output", async () => {
     assert.equal(result.status, "completed");
     assert.equal(result.exitCode, 0);
     assert.match(result.output, /hello-bg/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("runBackgroundCommand times out and kills the command", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-claude-bg-timeout-"));
+  try {
+    const { done } = runBackgroundCommand("sleep 30", { cwd: dir, timeoutMs: 200 });
+    const result = await done;
+    assert.equal(result.status, "timed_out");
+    assert.ok(result.durationMs < 3000, `took ${result.durationMs}ms`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

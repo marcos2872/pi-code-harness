@@ -7,6 +7,7 @@ test("buildCompactionPrompt contains the nine Claude Code sections and preservat
     conversationText: "[User]: fix bug\n[Assistant]: done",
     previousSummary: "PREV_SUMMARY_MARKER",
     turnPrefixText: "TURN_PREFIX_MARKER",
+    customInstructions: "CUSTOM_INSTRUCTION_MARKER",
   });
   for (let i = 1; i <= 9; i++) {
     assert.match(prompt, new RegExp(`\\n${i}\\. `), `missing section ${i}`);
@@ -17,6 +18,8 @@ test("buildCompactionPrompt contains the nine Claude Code sections and preservat
   assert.match(prompt, /MUST be preserved verbatim/);
   assert.match(prompt, /PREV_SUMMARY_MARKER/);
   assert.match(prompt, /TURN_PREFIX_MARKER/);
+  assert.match(prompt, /CUSTOM_INSTRUCTION_MARKER/);
+  assert.match(prompt, /Additional instructions for this summary/);
   assert.match(prompt, /fix bug/);
 });
 
@@ -35,11 +38,12 @@ test("compactWithClaudePrompt builds compaction and falls back undefined on erro
     signal: new AbortController().signal,
     preparation: {
       messagesToSummarize: [{ text: "user asked X" }],
-      turnPrefixMessages: [],
+      turnPrefixMessages: [{ text: "prefix part" }],
       previousSummary: "prev",
       firstKeptEntryId: "e4",
       tokensBefore: 1200,
     },
+    customInstructions: "Focus on API changes",
   };
   const ctxOk: any = {
     model: { provider: "p", id: "m" },
@@ -56,6 +60,8 @@ test("compactWithClaudePrompt builds compaction and falls back undefined on erro
   assert.equal(result.compaction.tokensBefore, 1200);
   assert.deepEqual(result.compaction.usage, { input: 10, output: 5 });
   assert.match(captured.context.messages[0].content[0].text, /user asked X/);
+  assert.match(captured.context.messages[0].content[0].text, /prefix part/);
+  assert.match(captured.context.messages[0].content[0].text, /Focus on API changes/);
 
   const ctxFail: any = {
     model: { provider: "p", id: "m" },
