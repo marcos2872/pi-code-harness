@@ -42,7 +42,8 @@ O Makefile copia `models-store.json`/`models.json`, `settings.json` mínimo (pro
 | `make auth-refresh` | Copia o `auth.json` global atualizado para o agent dir isolado. |
 | `make pi` / `make run` | `pi --agent-dir .pi/pi-isolated --no-approve -e "$ROOT" $(PI_ARGS)`. |
 | `make models` | `pi ... -e "$ROOT" --list-models $(PI_ARGS)`. |
-| `make test` | `node --test tests/*.test.ts pi/lib/*.test.ts pi/subagents/*.test.ts`. |
+| `make test` | `npm test` (testes do projeto + extensão Chrome). |
+| `make coverage` | `npm run test:coverage` (testes + cobertura mínima de 80% em `src/**`, `pi/**` e `browser/src/**`). |
 | `make smoke` | `bash scripts/smoke.sh` (testes + carregamento isolado). |
 | `make benchmark` | `bash scripts/benchmark.sh` (A/B em fixtures; sobrescreve `docs/benchmark.md`). |
 | `make sync` | Copia o app para `SYNC_DIR` (default `~/.local/share/pi-code-harness`), instala deps na cópia, registra a cópia no Pi em `SYNC_AGENT_DIR` (default `GLOBAL_AGENT_DIR`) removendo antes instalações anteriores do próprio pacote, e instala/atualiza o ai-memory pelo método oficial (`install.sh`, `ai-memory upgrade` e `ai-memory setup --yes --agent pi`). |
@@ -67,9 +68,15 @@ Variáveis: `PI` (binário), `GLOBAL_AGENT_DIR`, `ISO_AGENT_DIR`, `PI_FLAGS` (`-
 
 ```bash
 npm test
-# equivale a:
-node --test tests/*.test.ts pi/lib/*.test.ts pi/subagents/*.test.ts
+# roda os testes do projeto e da extensão Chrome (browser/tests/*.test.ts)
+
+# testes + cobertura mínima de 80% de linhas em todo o projeto e na extensão
+# (src/**, pi/** e browser/src/**; todos os arquivos precisam ser carregados)
+npm run test:coverage
+# ou: make coverage
 ```
+
+O CI em `.github/workflows/ci.yml` instala as dependências do projeto e da extensão e roda `npm run test:coverage` em pull requests e pushes para `main`; qualquer teste falhando, arquivo sem cobertura ou cobertura total/por área abaixo de 80% deixa o check vermelho. Para bloquear o merge de forma obrigatória, marque o check `Tests and coverage (>= 80%)` como required em branch protection/ruleset do GitHub (repositório privado exige GitHub Pro ou torná-lo público).
 
 | Arquivo | Cobertura |
 |---|---|
@@ -87,6 +94,9 @@ node --test tests/*.test.ts pi/lib/*.test.ts pi/subagents/*.test.ts
 | `pi/lib/guard-toggle.test.ts` | Flag `--guard-disabled`, `/guard` e status do rodapé. |
 | `pi/lib/quota.test.ts` | Parsers e formatadores de quota Copilot/OpenCode Go. |
 | `pi/subagents/config.test.ts` | Precedência de modelos, leitura/escrita de config e filtro do picker. |
+| `browser/tests/*.test.ts` | Extensão Chrome: background (`cdp`, `tabGroups`, `relay`, `service-worker`, overlay, recording), tools, content scripts (`a11y`, overlay), offscreen e shared, com mocks de `chrome`/DOM. |
+
+Os testes da extensão usam `browser/tests/register.mjs` (resolve imports sem extensão dos fontes da extensão) e `--experimental-transform-types` (suporta `parameter properties` do TypeScript no Node 22). A cobertura usa `scripts/check-coverage.mjs`: exige todos os fontes de `src/`, `pi/` e `browser/src/` carregados pelos testes e mínimo de 80% de linhas no total e em cada uma dessas áreas.
 
 Smoke:
 

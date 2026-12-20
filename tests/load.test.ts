@@ -35,9 +35,11 @@ test("pi loads the harness package in an isolated agent dir", () => {
   const agent = mkdtempSync(join(tmpdir(), "pi-code-load-"));
   try {
     const pi = process.env.PI_BIN || "pi";
+    const env = { ...process.env, NODE_V8_COVERAGE: "" };
     const res = spawnSync(pi, ["--agent-dir", agent, "-e", root, "--help"], {
       encoding: "utf8",
       timeout: 30_000,
+      env,
     });
     assert.equal(res.status, 0, `pi --help failed: ${res.stderr}`);
     assert.match(res.stdout, /--pi-code-plan-auto-approve/);

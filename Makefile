@@ -6,6 +6,7 @@ XDG_DATA_HOME ?= $(HOME)/.local/share
 SYNC_DIR ?= $(XDG_DATA_HOME)/pi-code-harness
 SYNC_AGENT_DIR ?= $(GLOBAL_AGENT_DIR)
 DEPS_STAMP := node_modules/.package-lock.json
+BROWSER_DEPS_STAMP := browser/node_modules/.package-lock.json
 PI_FLAGS ?= --no-approve
 PI_ARGS ?=
 COPY_AUTH ?= 1
@@ -15,7 +16,7 @@ PROVIDER ?=
 MODEL ?=
 THINKING ?=
 
-.PHONY: iso auth-refresh pi run models test smoke benchmark clean-iso deps browser-build sync sync-local
+.PHONY: iso auth-refresh pi run models test coverage smoke benchmark clean-iso deps browser-build browser-deps sync sync-local
 
 iso:
 	@mkdir -p "$(ISO_AGENT_DIR)"
@@ -44,6 +45,11 @@ deps: $(DEPS_STAMP)
 $(DEPS_STAMP): package.json package-lock.json
 	npm install --omit=dev --no-audit --no-fund
 
+browser-deps: $(BROWSER_DEPS_STAMP)
+
+$(BROWSER_DEPS_STAMP): browser/package.json browser/package-lock.json
+	cd browser && npm install --no-audit --no-fund
+
 browser-build:
 	cd browser && npm install --no-audit --no-fund && npm run build
 
@@ -57,8 +63,11 @@ pi run: iso deps
 models: iso deps
 	$(PI) --agent-dir "$(ISO_AGENT_DIR)" $(PI_FLAGS) -e "$(ROOT)" --list-models $(PI_ARGS)
 
-test: deps
-	node --test tests/*.test.ts pi/lib/*.test.ts pi/subagents/*.test.ts
+test: deps browser-deps
+	npm test
+
+coverage: deps browser-deps
+	npm run test:coverage
 
 smoke: deps
 	bash scripts/smoke.sh

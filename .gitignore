@@ -1,5 +1,6 @@
 mcp.json
 reverse-engineer-anything
 node_modules/
+coverage/
 claude-code/
 .pi/pi-isolated/
