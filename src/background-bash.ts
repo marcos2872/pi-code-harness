@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Box, MouseRegion, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { createCollapsibleMessage } from "../pi/lib/collapsible-message.ts";
 
 export interface BackgroundResult {
   id: string;
@@ -133,19 +133,6 @@ function parseNotification(content: string): NotificationFields {
   };
 }
 
-const PREVIEW_HEAD_TAIL_LINES = 5;
-
-export function truncateOutputPreview(output: string): string {
-  const lines = output.split(/\r?\n/);
-  if (lines.length <= PREVIEW_HEAD_TAIL_LINES * 2) return output;
-  const omitted = lines.length - PREVIEW_HEAD_TAIL_LINES * 2;
-  return [
-    ...lines.slice(0, PREVIEW_HEAD_TAIL_LINES),
-    `… ${omitted} lines omitted …`,
-    ...lines.slice(-PREVIEW_HEAD_TAIL_LINES),
-  ].join("\n");
-}
-
 export function installBackgroundBash(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "bash_background",
@@ -194,34 +181,16 @@ export function installBackgroundBash(pi: ExtensionAPI): void {
     const exitTag = data.exitCode ? ` · exit ${data.exitCode}` : "";
     const header = `${icon} ${theme.fg("toolTitle", theme.bold("background"))} ${theme.fg("dim", `— ${statusLabel}${exitTag}`)}`;
     const commandLine = data.command ? theme.fg("dim", `$ ${data.command.split("\n")[0]}`) : "";
-    const expandHint = typeof options.keyHint === "function"
-      ? options.keyHint("app.tools.expand", "to expand")
-      : "click to expand";
-    const collapseHint = typeof options.keyHint === "function"
-      ? options.keyHint("app.tools.expand", "to collapse")
-      : "click to collapse";
 
-    const box = new Box(options.outputPad ?? 1, 1, bgFn);
-    let expanded = options.expanded ?? false;
-    const redraw = () => {
-      box.clear();
-      const lines = [header];
-      if (commandLine) lines.push(commandLine);
-      if (expanded) {
-        lines.push("", truncateOutputPreview(data.output || "(no output)"));
-        lines.push("", theme.fg("muted", collapseHint));
-      } else {
-        lines.push(theme.fg("muted", expandHint));
-      }
-      box.addChild(new Text(lines.join("\n"), 0, 0));
-    };
-    redraw();
-
-    return new MouseRegion(box, (event) => {
-      if (event.type !== "click" || event.button !== "left") return undefined;
-      expanded = !expanded;
-      redraw();
-      return { handled: true };
+    return createCollapsibleMessage({
+      theme,
+      bg: bgFn,
+      header,
+      collapsedExtra: commandLine ? [commandLine] : [],
+      body: data.output || "(no output)",
+      expanded: options.expanded,
+      outputPad: options.outputPad,
+      keyHint: options.keyHint,
     });
   });
 }

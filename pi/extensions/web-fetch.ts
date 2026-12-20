@@ -649,8 +649,8 @@ export default function (pi: ExtensionAPI) {
 			const content =
 				result.content.find((c) => c.type === "text")?.text || "";
 			const preview =
-				content.length > 500
-					? content.slice(0, 500) + "..."
+				content.length > 1000
+					? content.slice(0, 500) + "\n…\n" + content.slice(-500)
 					: content;
 			text.setText(status + "\n" + theme.fg("dim", preview));
 			return text;

@@ -5,11 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import piCodeHarness from "../src/index.ts";
-import {
-  installBackgroundBash,
-  runBackgroundCommand,
-  truncateOutputPreview,
-} from "../src/background-bash.ts";
+import { installBackgroundBash, runBackgroundCommand } from "../src/background-bash.ts";
+import { truncateOutputPreview } from "../pi/lib/collapsible-message.ts";
 import { ensureToolSearchActive, installDeferredTools } from "../src/deferred.ts";
 import { installSkills, resolveSkillContent } from "../src/skills.ts";
 import { installCompaction } from "../src/compaction.ts";
