@@ -61,6 +61,12 @@ case "\$FAKE_PI_MODE" in
     printf '%s\\n' '{"type":"message","id":"u1","message":{"role":"user","content":"tarefa nativa"}}' >> "\$S"
     printf '%s\\n' '{"type":"message","id":"a1","message":{"role":"assistant","content":[{"type":"text","text":"Nativo ok do fake pi"}]}}' >> "\$S"
     ;;
+  native-abort)
+    printf '%s\\n' '{"type":"session","version":3,"id":"child-abort","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/tmp"}' > "\$S"
+    printf '%s\\n' '{"type":"message","id":"u1","message":{"role":"user","content":"tarefa abortada"}}' >> "\$S"
+    printf '%s\\n' '{"type":"message","id":"a1","message":{"role":"assistant","content":[{"type":"text","text":"parcial abortado"}]}}' >> "\$S"
+    printf '{"type":"aborted"}' > "\$S.exit"
+    ;;
 esac
 echo "__SUBAGENT_DONE_0__"
 exit 0
@@ -2123,6 +2129,7 @@ test(
       const script = readFileSync(started.details.launchScriptFile, "utf8");
       assert.match(script, / pi --session /);
       assert.doesNotMatch(script, /--print/);
+      assert.match(script, /PI_SUBAGENT_NATIVE=1/);
 
       const okMsg = await waitForMessage(
         (entry) =>
@@ -2134,6 +2141,30 @@ test(
       assert.match(okMsg.message.content, /Nativo ok do fake pi/);
       await waitForCondition(() => !T.runningSubagents.has(runId), 2000);
 
+      // Abort no pane nativo: sidecar aborted vira resultado stopped e remove do widget.
+      killTmuxServer();
+      process.env.PI_SUBAGENTS_TMUX_SOCKET = `native-test-${process.pid}-${Date.now()}-abort`;
+      process.env.FAKE_PI_MODE = "native-abort";
+      const abortStart = await execTool(
+        "subagent",
+        { agent: "Explore", task: "tarefa abortada", name: "native-abort" },
+        nativeCtx,
+      );
+      const abortId = abortStart.details.id;
+      const abortMsg = await waitForMessage(
+        (entry) =>
+          entry.message.customType === "subagent_result" &&
+          entry.message.details?.name === "native-abort",
+        6000,
+      );
+      assert.equal(abortMsg.message.details.stopped, true, JSON.stringify(abortMsg.message));
+      assert.equal(abortMsg.message.details.exitCode, 143);
+      assert.match(abortMsg.message.content, /stopped by user/);
+      assert.match(abortMsg.message.content, /parcial abortado/);
+      await waitForCondition(() => !T.runningSubagents.has(abortId), 2000);
+
+      killTmuxServer();
+      process.env.PI_SUBAGENTS_TMUX_SOCKET = `native-test-${process.pid}-${Date.now()}-slow`;
       process.env.FAKE_PI_MODE = "slow";
       const startedSlow = await execTool(
         "subagent",

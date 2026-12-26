@@ -287,7 +287,7 @@ export function stopSurface(surface: string): boolean {
 // ── Espera pelo fim ──
 
 export interface PollResult {
-  reason: "done" | "sentinel" | "error";
+  reason: "done" | "sentinel" | "error" | "aborted";
   exitCode: number;
   errorMessage?: string;
 }
@@ -297,6 +297,7 @@ export interface PollResult {
  * não escreve sidecar: ela aparece no echo `__SUBAGENT_DONE_n__` da saída.
  */
 function interpretExitSidecar(data: any): PollResult {
+  if (data?.type === "aborted") return { reason: "aborted", exitCode: 143 };
   if (data?.type === "error") {
     const errorMessage =
       typeof data.errorMessage === "string" && data.errorMessage.trim() !== ""
@@ -348,6 +349,10 @@ export async function pollForExit(
 
     const atual = surfaces.get(surface);
     const sentinela = readScreen(surface, MAX_OUTPUT_LINHAS).match(/__SUBAGENT_DONE_(\d+)__/);
+    // O sidecar pode ter sido escrito entre a checagem acima e a captura da tela
+    // (ex.: abort do pane nativo seguido do eco do sentinela).
+    const sidecarAfterRead = lerSidecar(options.sessionFile);
+    if (sidecarAfterRead) return sidecarAfterRead;
     if (sentinela) {
       return { reason: "sentinel", exitCode: parseInt(sentinela[1], 10) };
     }

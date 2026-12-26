@@ -242,6 +242,7 @@ test("interpretExitSidecar cobre erro, default e sucesso", () => {
     errorMessage: "O subagent saiu com stopReason=error (sem errorMessage no sidecar).",
   });
   assert.deepEqual(interpretExitSidecar({ type: "done" }), { reason: "done", exitCode: 0 });
+  assert.deepEqual(interpretExitSidecar({ type: "aborted" }), { reason: "aborted", exitCode: 143 });
   assert.deepEqual(interpretExitSidecar(null), { reason: "done", exitCode: 0 });
 });
 
@@ -267,6 +268,17 @@ test("pollForExit lê sidecar de erro/sucesso e trata sidecar inválido", async 
       sessionFile: sessionDone,
     }),
     { reason: "done", exitCode: 0 },
+  );
+
+  // Sidecar de abort do pane nativo
+  const sessionAborted = join(dir, "s-aborted.jsonl");
+  writeFileSync(`${sessionAborted}.exit`, JSON.stringify({ type: "aborted" }), "utf8");
+  assert.deepEqual(
+    await pollForExit("proc-x", new AbortController().signal, {
+      interval: 10,
+      sessionFile: sessionAborted,
+    }),
+    { reason: "aborted", exitCode: 143 },
   );
 
   // Sidecar inválido é ignorado; sentinelFile encerra.

@@ -1599,6 +1599,9 @@ async function launchSubagent(
   if (agentDefs?.autoExit) {
     envParts.push(`PI_SUBAGENT_AUTO_EXIT=1`);
   }
+  if (native) {
+    envParts.push(`PI_SUBAGENT_NATIVE=1`);
+  }
   envParts.push(`PI_SUBAGENT_SESSION=${shellEscape(subagentSessionFile)}`);
   envParts.push(`PI_SUBAGENT_ID=${shellEscape(id)}`);
   envParts.push(`PI_SUBAGENT_ACTIVITY_FILE=${shellEscape(activityFile)}`);
@@ -1767,7 +1770,7 @@ async function watchSubagent(
     });
 
     const elapsed = Math.floor((Date.now() - startTime) / 1000);
-    const stopped = running.stopRequested === true;
+    const stopped = running.stopRequested === true || result.reason === "aborted";
 
     if (running.cli === "claude") {
       // Claude Code result extraction
@@ -2478,6 +2481,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         resumeEnvParts.push(`PI_SUBAGENT_INBOX=${shellEscape(inboxDir(surface))}`);
         if (autoExit) {
           resumeEnvParts.push(`PI_SUBAGENT_AUTO_EXIT=1`);
+        }
+        if (native) {
+          resumeEnvParts.push(`PI_SUBAGENT_NATIVE=1`);
         }
         const resumeEnvPrefix = resumeEnvParts.join(" ") + " ";
 
