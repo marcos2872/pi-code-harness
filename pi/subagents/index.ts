@@ -22,6 +22,7 @@ import {
   sendMessage,
   pollForExit,
   closeSurface,
+  stopSurface,
   shellEscape,
   readScreen,
   inboxDir,
@@ -72,6 +73,12 @@ import {
   type SubagentsConfigFile,
 } from "./config.ts";
 import { pickModel } from "./model-picker.ts";
+import { isTmuxAvailable, killTmuxServer, openTmuxChat } from "./tmux.ts";
+import {
+  SubagentPanel,
+  type SubagentPanelController,
+  type SubagentPanelItem,
+} from "./panel.ts";
 
 /** Absolute path to `pi/subagents` (port de amosblomqvist/pi-interactive-subagents, MIT). https://github.com/nodejs/node/issues/37845 */
 const SUBAGENTS_DIR = dirname(fileURLToPath(import.meta.url));
@@ -612,13 +619,20 @@ function formatWidgetRightLabel(snapshot: StatusSnapshot): string {
 function resolveResultPresentation(
   result: Pick<
     SubagentResult,
-    "exitCode" | "elapsed" | "summary" | "sessionFile" | "sessionId" | "errorMessage"
+    "exitCode" | "elapsed" | "summary" | "sessionFile" | "sessionId" | "errorMessage" | "stopped"
   >,
   name: string,
 ): string {
   // Name is the persistent handle: the same name steers a running subagent or
   // resumes a finished one, so follow-ups always reference it.
   const sessionRef = `\n\nFollow up with subagent_message({ name: "${name}", message: "…" })`;
+
+  if (result.stopped) {
+    return (
+      `Sub-agent "${name}" stopped by user after ${formatElapsed(result.elapsed)}.\n\n` +
+      `${result.summary || "Sem resultado parcial."}${sessionRef}`
+    );
+  }
 
   if (result.errorMessage) {
     // Auto-retry exhausted or other agent-loop error. The subagent did not
@@ -653,6 +667,8 @@ interface SubagentResult {
   exitCode: number;
   elapsed: number;
   error?: string;
+  /** True when the user stopped this subagent from the panel. */
+  stopped?: boolean;
   /** Provider/agent error message when auto-retry exhausted (overload, rate limit, etc.). */
   errorMessage?: string;
   /** Aggregate usage/model/tool stats parsed from the completed session file. */
@@ -682,6 +698,9 @@ interface RunningSubagent {
   cli?: string;
   sentinelFile?: string;
   statusState: SubagentStatusState;
+  stopRequested?: boolean;
+  /** True quando o filho roda como Pi interativo num pane tmux (chat nativo). */
+  native?: boolean;
   /**
    * When true, status transitions (stalled/recovered) do not wake the parent
    * session via a steer message. The widget still updates locally. Used for
@@ -693,6 +712,7 @@ interface RunningSubagent {
 
 /** All currently running subagents, keyed by id. */
 const runningSubagents = new Map<string, RunningSubagent>();
+let nativeSessionsUsed = false;
 
 // When this extension is loaded inside a subagent that itself spawns children
 // (e.g. a worker delegating to scout/researcher), `subagent-done.ts` runs in the
@@ -786,7 +806,7 @@ function borderBottom(width: number): string {
 function renderSubagentWidgetLines(agents: RunningSubagent[], width: number): string[] {
   const count = agents.length;
   const title = "Subagents";
-  const info = `${count} running`;
+  const info = `${count} running · clique`;
 
   const lines: string[] = [borderTop(title, info, width)];
 
@@ -796,11 +816,13 @@ function renderSubagentWidgetLines(agents: RunningSubagent[], width: number): st
     const snapshot = classifyStatus(agent.statusState, Date.now());
     const icon = widgetIcon(snapshot.kind);
     const left = ` ${icon} ${elapsed}  ${agent.name}${agentTag} `;
-    const right = statusConfig.enabled
-      ? formatWidgetRightLabel(snapshot)
-      : agent.cli === "claude"
-        ? " running… "
-        : " starting… ";
+    const right = agent.stopRequested
+      ? " parando… "
+      : statusConfig.enabled
+        ? formatWidgetRightLabel(snapshot)
+        : agent.cli === "claude"
+          ? " running… "
+          : " starting… ";
 
     lines.push(borderLine(left, right, width));
   }
@@ -830,10 +852,125 @@ function updateWidget() {
         render(width: number) {
           return renderSubagentWidgetLines(Array.from(runningSubagents.values()), width);
         },
+        handleMouse(event: any) {
+          if (event?.type !== "click" || event?.button !== "left") return undefined;
+          const current = Array.from(runningSubagents.values());
+          if (current.length === 0) return undefined;
+          const row = (event.y ?? 0) - 1;
+          const target = row >= 0 && row < current.length ? current[row] : undefined;
+          if (target?.native) {
+            const opened = openSubagentChat(target.id);
+            if ("error" in opened) latestCtx?.ui?.notify?.(opened.error, "error");
+            return { handled: true };
+          }
+          void openSubagentPanel(latestCtx ?? undefined, target?.id);
+          return { handled: true };
+        },
       };
     },
     { placement: "aboveEditor" },
   );
+}
+
+let panelOpen = false;
+
+function shouldUseNativeSubagents(ctx: { mode?: string; hasUI?: boolean } | undefined): boolean {
+  const forced = process.env.PI_SUBAGENTS_NATIVE?.trim();
+  if (forced === "1") return isTmuxAvailable();
+  if (forced === "0") return false;
+  return !!ctx?.hasUI && ctx.mode === "tui" && isTmuxAvailable();
+}
+
+function withDoneSentinel(command: string): string {
+  return `${command}; __pi_sub_code=$?; echo '__SUBAGENT_DONE_'$__pi_sub_code'__'; exit $__pi_sub_code`;
+}
+
+function toPanelItem(running: RunningSubagent): SubagentPanelItem {
+  return {
+    id: running.id,
+    name: running.name,
+    agent: running.agent,
+    cli: running.cli,
+    task: running.task,
+    startTime: running.startTime,
+    sessionFile: running.sessionFile,
+    statusState: running.statusState,
+    activity: running.activity,
+    activityRead: running.activityRead,
+    stopRequested: running.stopRequested === true,
+    native: running.native === true,
+    ...(running.cli === "claude" ? { screenOutput: readScreen(running.surface, 200) } : {}),
+  };
+}
+
+function openSubagentChat(id: string): { ok: true } | { error: string } {
+  const running = runningSubagents.get(id);
+  if (!running) return { error: "Subagente não está mais rodando." };
+  if (!running.native) return { error: "Chat nativo indisponível: subagente em modo headless." };
+  return openTmuxChat(running.surface);
+}
+
+function stopRunningSubagentById(id: string): boolean {
+  const running = runningSubagents.get(id);
+  if (!running || running.stopRequested) return false;
+  if (!stopSurface(running.surface)) return false;
+  running.stopRequested = true;
+  updateWidget();
+  return true;
+}
+
+function sendSubagentPanelMessage(id: string, message: string): { ok: true } | { error: string } {
+  const running = runningSubagents.get(id);
+  if (!running) {
+    return { error: "Subagente não está mais rodando. Use subagent_message no chat para retomar." };
+  }
+  const trimmed = message.trim();
+  if (!trimmed) return { error: "Mensagem vazia." };
+  const steer = steerSubagent(running, trimmed);
+  if ("error" in steer) return steer;
+  const now = Date.now();
+  observeRunningSubagent(running, now);
+  running.statusState = forceStatusAfterInterrupt(running.statusState, now);
+  updateWidget();
+  return { ok: true };
+}
+
+function createSubagentPanelController(): SubagentPanelController {
+  return {
+    list: () => Array.from(runningSubagents.values()).map(toPanelItem),
+    sendMessage: sendSubagentPanelMessage,
+    stop: stopRunningSubagentById,
+    openChat: openSubagentChat,
+  };
+}
+
+async function openSubagentPanel(ctx: ExtensionContext | undefined, initialId?: string): Promise<void> {
+  if (!ctx?.hasUI || panelOpen) return;
+  const ui: any = ctx.ui;
+  if (typeof ui?.custom !== "function") return;
+  if (runningSubagents.size === 0) {
+    ui.notify?.("Nenhum subagente rodando.", "info");
+    return;
+  }
+  panelOpen = true;
+  latestCtx = ctx;
+  try {
+    await ui.custom(
+      (tui: any, theme: any, _keybindings: any, done: (value?: unknown) => void) =>
+        new SubagentPanel(tui, theme, createSubagentPanelController(), done, initialId),
+      {
+        overlay: true,
+        overlayOptions: { anchor: "center", width: "90%", maxHeight: "85%", margin: 1 },
+      },
+    );
+  } catch (error) {
+    ui.notify?.(
+      `Falha ao abrir painel dos subagentes: ${error instanceof Error ? error.message : String(error)}`,
+      "error",
+    );
+  } finally {
+    panelOpen = false;
+  }
 }
 
 /**
@@ -1204,6 +1341,15 @@ export const __test__ = {
   resolveResultPresentation,
   resolveResumeLaunchBehavior,
   runningSubagents,
+  toPanelItem,
+  stopRunningSubagentById,
+  sendSubagentPanelMessage,
+  createSubagentPanelController,
+  openSubagentPanel,
+  openSubagentChat,
+  shouldUseNativeSubagents,
+  withDoneSentinel,
+  updateWidget,
   formatElapsed,
   formatTokens,
   formatContextUsage,
@@ -1228,7 +1374,12 @@ function startWidgetRefresh() {
  */
 async function launchSubagent(
   params: typeof SubagentParams.static,
-  ctx: { sessionManager: { getSessionFile(): string | null; getSessionId(): string; getSessionDir(): string }; cwd: string },
+  ctx: {
+    sessionManager: { getSessionFile(): string | null; getSessionId(): string; getSessionDir(): string };
+    cwd: string;
+    mode?: string;
+    hasUI?: boolean;
+  },
   options?: { surface?: string },
 ): Promise<RunningSubagent> {
   const startTime = Date.now();
@@ -1247,6 +1398,8 @@ async function launchSubagent(
   const effectiveSkills = agentDefs?.skills;
   const effectiveThinking = agentDefs?.thinking;
   const effectiveInteractive = resolveEffectiveInteractive(params, agentDefs);
+  const native = shouldUseNativeSubagents(ctx) && agentDefs?.cli !== "claude";
+  if (native) nativeSessionsUsed = true;
 
   const sessionFile = ctx.sessionManager.getSessionFile();
   if (!sessionFile) throw new Error("No session file");
@@ -1272,7 +1425,7 @@ async function launchSubagent(
   // Use pre-created surface (parallel mode) or create a new one.
   // For new surfaces, pause briefly so the shell is ready before sending the command.
   const surfacePreCreated = !!options?.surface;
-  const surface = options?.surface ?? createSurface(params.name);
+  const surface = options?.surface ?? createSurface(params.name, { native });
   if (!surfacePreCreated) {
     await new Promise<void>((resolve) => setTimeout(resolve, getShellReadyDelayMs()));
   }
@@ -1297,7 +1450,9 @@ async function launchSubagent(
   // Blank-session modes need the wrapper instructions and artifact-backed handoff.
   const modeHint = agentDefs?.autoExit
     ? "Complete your task autonomously. When you are finished, simply stop — your session ends automatically."
-    : "Complete your task. You run headless: the session ends when your turn ends.";
+    : native
+      ? "Complete your task. You run interactively; the session ends when your turn ends or you exit."
+      : "Complete your task. You run headless: the session ends when your turn ends.";
   const summaryInstruction = agentDefs?.autoExit
     ? "Your FINAL assistant message should summarize what you accomplished."
     : "Your FINAL assistant message (before the user exits) should summarize what you accomplished.";
@@ -1339,7 +1494,7 @@ async function launchSubagent(
     cmdParts.push(shellEscape(params.task));
 
     const cdPrefix = effectiveCwd ? `cd ${shellEscape(effectiveCwd)} && ` : "";
-    const command = `${cdPrefix}${cmdParts.join(" ")}; echo '__SUBAGENT_DONE_'$?'__'`;
+    const command = withDoneSentinel(`${cdPrefix}${cmdParts.join(" ")}`);
 
     const launchScriptName = `${(params.name || "subagent")
       .toLowerCase()
@@ -1382,8 +1537,9 @@ async function launchSubagent(
 
   // ── Pi CLI path ──
 
-  // Build pi command. `--print` porque não há painel: o filho roda o turno e sai.
-  const parts: string[] = ["pi", "--print"];
+  // Build pi command. No modo nativo roda o Pi interativo num pane tmux
+  // (chat próprio); no fallback headless usa `--print`.
+  const parts: string[] = native ? ["pi"] : ["pi", "--print"];
   parts.push("--session", shellEscape(subagentSessionFile));
 
   const subagentDonePath = join(SUBAGENTS_DIR, "subagent-done.ts");
@@ -1485,7 +1641,7 @@ async function launchSubagent(
   const cdPrefix = effectiveCwd ? `cd ${shellEscape(effectiveCwd)} && ` : "";
 
   const piCommand = cdPrefix + envPrefix + parts.join(" ");
-  const command = `${piCommand}; echo '__SUBAGENT_DONE_'$?'__'`;
+  const command = withDoneSentinel(piCommand);
   const launchScriptName = `${(params.name || "subagent")
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, "")
@@ -1514,6 +1670,7 @@ async function launchSubagent(
     launchScriptFile,
     activityFile,
     interactive: effectiveInteractive,
+    native,
     statusState: createStatusState({
       source: "pi",
       startTimeMs: startTime,
@@ -1610,6 +1767,7 @@ async function watchSubagent(
     });
 
     const elapsed = Math.floor((Date.now() - startTime) / 1000);
+    const stopped = running.stopRequested === true;
 
     if (running.cli === "claude") {
       // Claude Code result extraction
@@ -1632,6 +1790,9 @@ async function watchSubagent(
           ? `Claude Code exited with code ${result.exitCode}`
           : "Claude Code exited without output";
       }
+      if (stopped && summary.startsWith("Claude Code exited")) {
+        summary = "Sem resultado parcial.";
+      }
 
       // Copy Claude session transcript
       let sessionId: string | null = null;
@@ -1644,7 +1805,15 @@ async function watchSubagent(
       closeSurface(surface);
       runningSubagents.delete(running.id);
 
-      return { name, task, summary, exitCode: result.exitCode, elapsed, ...(sessionId ? { claudeSessionId: sessionId } : {}) };
+      return {
+        name,
+        task,
+        summary,
+        exitCode: stopped ? 143 : result.exitCode,
+        elapsed,
+        ...(stopped ? { stopped: true } : {}),
+        ...(sessionId ? { claudeSessionId: sessionId } : {}),
+      };
     }
 
     // Pi subagent result extraction
@@ -1669,6 +1838,13 @@ async function watchSubagent(
     const stats = existsSync(sessionFile) ? summarizeSessionStats(sessionFile) : null;
     const subagentSessionId = existsSync(sessionFile) ? getSessionId(sessionFile) : null;
 
+    if (stopped) {
+      const partial = existsSync(sessionFile)
+        ? findLastAssistantMessage(getNewEntries(sessionFile, 0))
+        : null;
+      summary = partial ?? "Sem resultado parcial.";
+    }
+
     closeSurface(surface);
     runningSubagents.delete(running.id);
 
@@ -1678,9 +1854,10 @@ async function watchSubagent(
       summary,
       sessionFile,
       ...(subagentSessionId ? { sessionId: subagentSessionId } : {}),
-      exitCode: result.exitCode,
+      exitCode: stopped ? 143 : result.exitCode,
       elapsed,
-      ...(result.errorMessage ? { errorMessage: result.errorMessage } : {}),
+      ...(stopped ? { stopped: true } : {}),
+      ...(result.errorMessage && !stopped ? { errorMessage: result.errorMessage } : {}),
       ...(stats ? { stats } : {}),
     };
   } catch (err: any) {
@@ -1688,6 +1865,19 @@ async function watchSubagent(
       closeSurface(surface);
     } catch {}
     runningSubagents.delete(running.id);
+    const stopped = running.stopRequested === true;
+
+    if (stopped) {
+      return {
+        name,
+        task,
+        summary: "Sem resultado parcial.",
+        exitCode: 143,
+        elapsed: Math.floor((Date.now() - startTime) / 1000),
+        stopped: true,
+        sessionFile,
+      };
+    }
 
     if (signal.aborted) {
       return {
@@ -1742,8 +1932,14 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     if (moduleAbort) moduleAbort.abort();
     for (const [_id, agent] of runningSubagents) {
       agent.abortController?.abort();
+      closeSurface(agent.surface);
     }
     runningSubagents.clear();
+    if (nativeSessionsUsed) {
+      killTmuxServer();
+      nativeSessionsUsed = false;
+    }
+    panelOpen = false;
   });
 
   // The spawning tools are always registered here. Whether a child process can
@@ -1909,6 +2105,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
                   exitCode: result.exitCode,
                   elapsed: result.elapsed,
                   sessionFile: result.sessionFile,
+                  ...(result.stopped ? { stopped: true } : {}),
                   ...(result.sessionId ? { sessionId: result.sessionId } : {}),
                   ...(result.errorMessage ? { errorMessage: result.errorMessage } : {}),
                   ...(result.claudeSessionId ? { claudeSessionId: result.claudeSessionId } : {}),
@@ -1951,6 +2148,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
             sessionFile: running.sessionFile,
             launchScriptFile: running.launchScriptFile,
             status: "started",
+            native: running.native === true,
           },
         };
       },
@@ -2217,11 +2415,15 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         // transcript doesn't block the UI.
         const entryCountBefore = countSessionEntryLines(sessionPath);
 
-        const surface = createSurface(name);
+        const native = shouldUseNativeSubagents(ctx);
+        if (native) nativeSessionsUsed = true;
+        const surface = createSurface(name, { native });
         await new Promise<void>((resolve) => setTimeout(resolve, getShellReadyDelayMs()));
 
-        // Build pi resume command
-        const parts = ["pi", "--print", "--session", shellEscape(sessionPath)];
+        // Build pi resume command (nativo = Pi interativo em pane tmux)
+        const parts = native
+          ? ["pi", "--session", shellEscape(sessionPath)]
+          : ["pi", "--print", "--session", shellEscape(sessionPath)];
 
         // Load subagent-done extension so the agent can self-terminate if needed
         const subagentDonePath = join(SUBAGENTS_DIR, "subagent-done.ts");
@@ -2283,7 +2485,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         // operate where they did before.
         const resumeCdPrefix = loadout.cwd ? `cd ${shellEscape(loadout.cwd)} && ` : "";
 
-        const command = `${resumeCdPrefix}${resumeEnvPrefix}${parts.join(" ")}; echo '__SUBAGENT_DONE_'$?'__'`;
+        const command = withDoneSentinel(`${resumeCdPrefix}${resumeEnvPrefix}${parts.join(" ")}`);
         const launchScriptFile = join(
           artifactDir,
           "subagent-scripts",
@@ -2316,6 +2518,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           launchScriptFile,
           activityFile,
           interactive,
+          native,
           statusState: createStatusState({
             source: "pi",
             startTimeMs: startTime,
@@ -2334,12 +2537,14 @@ export default function subagentsExtension(pi: ExtensionAPI) {
             updateWidget();
 
             const allEntries = getNewEntries(sessionPath, entryCountBefore);
-            const summary = findLastAssistantMessage(allEntries) ??
-              (result.errorMessage
-                ? `Subagent error: ${result.errorMessage}`
-                : result.exitCode !== 0
-                  ? `Resumed session exited with code ${result.exitCode}`
-                  : "Resumed session exited without new output");
+            const summary = result.stopped
+              ? (findLastAssistantMessage(allEntries) ?? "Sem resultado parcial.")
+              : (findLastAssistantMessage(allEntries) ??
+                (result.errorMessage
+                  ? `Subagent error: ${result.errorMessage}`
+                  : result.exitCode !== 0
+                    ? `Resumed session exited with code ${result.exitCode}`
+                    : "Resumed session exited without new output"));
             const presentation = resolveResultPresentation(
               { ...result, summary, sessionFile: sessionPath, sessionId: resumedSessionId },
               name,
@@ -2357,6 +2562,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
                   elapsed: result.elapsed,
                   sessionFile: sessionPath,
                   sessionId: resumedSessionId,
+                  ...(result.stopped ? { stopped: true } : {}),
                   ...(result.errorMessage ? { errorMessage: result.errorMessage } : {}),
                 },
               },
@@ -2385,6 +2591,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
             sessionFile: sessionPath,
             launchScriptFile,
             status: "started",
+            native: running.native === true,
           },
         };
       },
@@ -2507,6 +2714,25 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     },
   });
 
+  // /agents command — painel dos subagentes em execução
+  pi.registerCommand("agents", {
+    description: "Abre o painel dos subagentes em execução (logs, parar, mensagem)",
+    handler: async (_args, ctx) => {
+      latestCtx = ctx;
+      await openSubagentPanel(ctx);
+    },
+  });
+
+  if (typeof pi.registerShortcut === "function") {
+    pi.registerShortcut("ctrl+alt+s", {
+      description: "Abre o painel dos subagentes em execução",
+      handler: async (ctx) => {
+        latestCtx = ctx;
+        await openSubagentPanel(ctx);
+      },
+    });
+  }
+
   // ── subagent_result message renderer ──
   pi.registerMessageRenderer("subagent_result", (message, options, theme) => {
     const details = message.details as any;
@@ -2515,15 +2741,20 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     const name = details.name ?? "subagent";
     const exitCode = details.exitCode ?? 0;
     const errorMessage = typeof details.errorMessage === "string" ? details.errorMessage : "";
-    const failed = exitCode !== 0 || !!errorMessage;
+    const stopped = details.stopped === true;
+    const failed = !stopped && (exitCode !== 0 || !!errorMessage);
     const elapsed = details.elapsed != null ? formatElapsed(details.elapsed) : "?";
-    const bgFn = failed
-      ? (text: string) => theme.bg("toolErrorBg", text)
-      : (text: string) => theme.bg("toolSuccessBg", text);
+    const bgFn = stopped
+      ? (text: string) => theme.bg("toolPendingBg", text)
+      : failed
+        ? (text: string) => theme.bg("toolErrorBg", text)
+        : (text: string) => theme.bg("toolSuccessBg", text);
     const stats = (details.stats ?? null) as SessionStats | null;
-    const icon = failed
-      ? theme.fg("error", "✗")
-      : theme.fg("success", "✓");
+    const icon = stopped
+      ? theme.fg("warning", "■")
+      : failed
+        ? theme.fg("error", "✗")
+        : theme.fg("success", "✓");
     const agentTag = details.agent ? theme.fg("dim", ` (${details.agent})`) : "";
     const modelTag = stats?.model ? theme.fg("dim", ` (${stats.model})`) : "";
     const titleSegment = `${icon} ${theme.fg("toolTitle", theme.bold(name))}${agentTag}${modelTag} ${theme.fg("dim", "—")} `;
@@ -2531,7 +2762,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     // Success: icon already conveys "completed", so show "N tools · duration"
     // like the in-process extension. Failure: surface the failure reason.
     let header: string;
-    if (failed) {
+    if (stopped) {
+      header = `${titleSegment}${theme.fg("warning", "stopped by user")} ${theme.fg("dim", `· ${elapsed}`)}`;
+    } else if (failed) {
       const reason = errorMessage ? "failed (provider/agent error)" : `failed (exit ${exitCode})`;
       header = `${titleSegment}${theme.fg("error", reason)} ${theme.fg("dim", `· ${elapsed}`)}`;
     } else {
@@ -2557,16 +2790,23 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     const rawContent = typeof message.content === "string" ? message.content : "";
 
     // Clean summary (remove follow-up ref and leading label for display)
-    const summary = rawContent
+    const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    let summary = rawContent
       .replace(/\n\nFollow up with subagent_message[\s\S]+$/, "")
       .replace(`Sub-agent "${name}" completed (${elapsed}).\n\n`, "")
       .replace(`Sub-agent "${name}" failed (exit code ${exitCode}).\n\n`, "")
       .replace(
         new RegExp(
-          `^Sub-agent "${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" failed after ${elapsed} \\(provider/agent error — auto-retry exhausted\\)\\.\\n\\n`,
+          `^Sub-agent "${escapedName}" failed after ${elapsed} \\(provider/agent error — auto-retry exhausted\\)\\.\\n\\n`,
         ),
         "",
       );
+    if (stopped) {
+      summary = summary.replace(
+        new RegExp(`^Sub-agent "${escapedName}" stopped by user after ${elapsed}\\.\\n\\n`),
+        "",
+      );
+    }
 
     const expandedFooter: string[] = [];
     if (details.name) {

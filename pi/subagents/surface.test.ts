@@ -18,6 +18,8 @@ import {
   sendLongCommand,
   sendMessage,
   shellEscape,
+  stopSurface,
+  SURFACE_STOP_GRACE_MS,
 } from "./surface.ts";
 
 async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
@@ -133,6 +135,37 @@ test("closeSurface em processo vivo agenda SIGKILL", (t) => {
   t.mock.timers.tick(3_000);
   assert.equal(readScreen(surface), "");
   t.mock.timers.reset();
+});
+
+test("stopSurface encerra o grupo de processos e recusa repetição", async () => {
+  assert.equal(stopSurface("proc-inexistente"), false);
+  const fresh = createSurface("fresh");
+  assert.equal(stopSurface(fresh), false, "sem processo iniciado");
+
+  const surface = createSurface("stop");
+  sendCommand(surface, "sleep 30 & echo pronto; wait");
+  await waitFor(() => readScreen(surface).includes("pronto"));
+  const started = Date.now();
+  assert.equal(stopSurface(surface), true);
+  assert.equal(stopSurface(surface), false);
+  const result = await pollForExit(surface, new AbortController().signal, { interval: 10 });
+  assert.notEqual(result.reason, "sentinel");
+  assert.ok(Date.now() - started < 1_500, "grupo inteiro encerrado rápido");
+  closeSurface(surface);
+  closeSurface(fresh);
+});
+
+test("stopSurface escala para SIGKILL quando o processo ignora SIGTERM", async () => {
+  const surface = createSurface("trapped");
+  sendCommand(surface, "trap '' TERM; echo preso; while true; do sleep 1; done");
+  await waitFor(() => readScreen(surface).includes("preso"));
+  const started = Date.now();
+  assert.equal(stopSurface(surface), true);
+  const result = await pollForExit(surface, new AbortController().signal, { interval: 20 });
+  assert.notEqual(result.reason, "sentinel");
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed >= SURFACE_STOP_GRACE_MS - 200, `SIGKILL cedo demais: ${elapsed}ms`);
+  closeSurface(surface);
 });
 
 test("sendLongCommand grava script com preamble e executa; default usa tmpdir", async () => {

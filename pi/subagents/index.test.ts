@@ -17,6 +17,7 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import { createStatusState } from "./status.ts";
 import { getSubagentActivityFile } from "./activity.ts";
 import { nameRegistryPath, registerName, writeSubagentLoadout } from "./session.ts";
+import { isTmuxAvailable, killTmuxServer, tmuxPaneInfo } from "./tmux.ts";
 
 // Isola HOME / config dir antes de importar index.ts (CLAUDE_SESSIONS_DIR e
 // statusConfig são calculados no load do módulo).
@@ -49,6 +50,17 @@ case "\$FAKE_PI_MODE" in
   error)
     printf '%s\\n' '{"type":"error","errorMessage":"provider down"}' > "\$S.exit"
     ;;
+  slow)
+    printf '%s\\n' '{"type":"session","version":3,"id":"child-slow","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/tmp"}' > "\$S"
+    printf '%s\\n' '{"type":"message","id":"u1","message":{"role":"user","content":"tarefa lenta"}}' >> "\$S"
+    printf '%s\\n' '{"type":"message","id":"a1","message":{"role":"assistant","content":[{"type":"text","text":"parcial do fake pi"}]}}' >> "\$S"
+    sleep 5
+    ;;
+  native-ok)
+    printf '%s\\n' '{"type":"session","version":3,"id":"child-native","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/tmp"}' > "\$S"
+    printf '%s\\n' '{"type":"message","id":"u1","message":{"role":"user","content":"tarefa nativa"}}' >> "\$S"
+    printf '%s\\n' '{"type":"message","id":"a1","message":{"role":"assistant","content":[{"type":"text","text":"Nativo ok do fake pi"}]}}' >> "\$S"
+    ;;
 esac
 echo "__SUBAGENT_DONE_0__"
 exit 0
@@ -79,6 +91,16 @@ const ORIG_PATH = process.env.PATH ?? "";
 const ORIG_AGENT_DIR = process.env.PI_CODING_AGENT_DIR;
 const ORIG_SUBAGENT_AGENT = process.env.PI_SUBAGENT_AGENT;
 const ORIG_SUBAGENT_ALLOWED = process.env.PI_SUBAGENT_ALLOWED;
+const EXTRA_ENV_KEYS = [
+  "PI_SUBAGENTS_NATIVE",
+  "PI_SUBAGENTS_TMUX_BIN",
+  "PI_SUBAGENTS_TMUX_SOCKET",
+  "PI_SUBAGENTS_TERMINAL",
+  "PI_SUBAGENTS_AMBIENT_TMUX_BIN",
+  "TMUX",
+] as const;
+const ORIG_EXTRA_ENV: Record<string, string | undefined> = {};
+for (const key of EXTRA_ENV_KEYS) ORIG_EXTRA_ENV[key] = process.env[key];
 
 delete process.env.PI_SUBAGENT_ALLOWED;
 delete process.env.PI_SUBAGENT_AGENT;
@@ -94,6 +116,7 @@ const T = mod.__test__ as any;
 const handlers = new Map<string, Array<(...args: any[]) => any>>();
 const tools = new Map<string, any>();
 const commands = new Map<string, any>();
+const shortcuts = new Map<string, any>();
 const renderers = new Map<string, (...args: any[]) => any>();
 const sentMessages: Array<{ message: any; options: any }> = [];
 const userMessages: string[] = [];
@@ -109,6 +132,9 @@ const fakePi = {
   },
   registerCommand(name: string, command: any) {
     commands.set(name, command);
+  },
+  registerShortcut(shortcut: string, options: any) {
+    shortcuts.set(shortcut, options);
   },
   registerMessageRenderer(type: string, fn: (...args: any[]) => any) {
     renderers.set(type, fn);
@@ -155,6 +181,10 @@ function restoreEnv() {
     "FAKE_CLAUDE_TRANSCRIPT_SRC",
   ]) {
     delete process.env[key];
+  }
+  for (const key of EXTRA_ENV_KEYS) {
+    if (ORIG_EXTRA_ENV[key] === undefined) delete process.env[key];
+    else process.env[key] = ORIG_EXTRA_ENV[key];
   }
   process.chdir(ORIG_CWD);
 }
@@ -1725,3 +1755,421 @@ test("comandos /subagent e /subagents", async () => {
   await subagentsCmd("", ctx6);
   assert.ok(notifications6.some(([m, l]) => l === "error" && /JSON inválido/.test(m)));
 });
+
+// ── Painel interativo dos subagentes ──────────────────────────────────────
+
+async function waitForCondition(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error("timeout waiting condition");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+test("resolveResultPresentation e renderer cobrem subagente parado", () => {
+  const presentation = T.resolveResultPresentation(
+    { summary: "parcial", exitCode: 143, elapsed: 5, stopped: true },
+    "worker",
+  );
+  assert.match(presentation, /stopped by user/);
+  assert.match(presentation, /parcial/);
+
+  const renderer = renderers.get("subagent_result");
+  const expanded = renderer(
+    {
+      content: presentation,
+      details: { name: "worker", exitCode: 143, elapsed: 5, stopped: true },
+    },
+    { expanded: true },
+    theme,
+  )
+    .render(80)
+    .join("\n");
+  assert.match(expanded, /stopped by user/);
+  assert.match(expanded, /parcial/);
+  assert.match(expanded, /■/);
+  assert.doesNotMatch(expanded, /failed/);
+
+  const collapsed = renderer(
+    {
+      content: presentation,
+      details: { name: "worker", exitCode: 143, elapsed: 5, stopped: true },
+    },
+    { expanded: false },
+    theme,
+  )
+    .render(80)
+    .join("\n");
+  assert.match(collapsed, /to expand/);
+});
+
+test("controller do painel converte, envia mensagem e valida erros", () => {
+  const surface = "panel-ctrl-surface";
+  const runningEntry = makeRunning({
+    id: "panel-run",
+    name: "painel",
+    surface,
+  });
+  running().set(runningEntry.id, runningEntry);
+  const claudeRun = makeRunning({
+    id: "panel-claude",
+    name: "claude",
+    cli: "claude",
+    surface: "panel-claude-surface",
+  });
+  running().set(claudeRun.id, claudeRun);
+  const inbox = join(tmpdir(), "pi-subagents-inbox", surface);
+  try {
+    const controller = T.createSubagentPanelController();
+    const items = controller.list();
+    assert.equal(items.length, 2);
+    const panelItem = items.find((item: any) => item.id === "panel-run");
+    assert.equal(panelItem.name, "painel");
+    assert.equal(panelItem.stopRequested, false);
+    const claudeItem = items.find((item: any) => item.id === "panel-claude");
+    assert.equal(claudeItem.cli, "claude");
+    assert.equal(typeof claudeItem.screenOutput, "string");
+
+    assert.match(T.sendSubagentPanelMessage("missing", "oi").error, /não está mais rodando/);
+    assert.match(T.sendSubagentPanelMessage("panel-run", "   ").error, /Mensagem vazia/);
+    assert.deepEqual(T.sendSubagentPanelMessage("panel-run", "  olá subagente  "), { ok: true });
+    assert.equal(runningEntry.statusState.latestEvent, "interrupt_requested");
+    const files = readdirSync(inbox);
+    assert.equal(files.length, 1);
+    assert.deepEqual(JSON.parse(readFileSync(join(inbox, files[0]), "utf8")), {
+      text: "olá subagente",
+    });
+
+    assert.equal(T.stopRunningSubagentById("missing"), false);
+    assert.equal(T.stopRunningSubagentById("panel-run"), false);
+    runningEntry.stopRequested = true;
+    assert.equal(T.stopRunningSubagentById("panel-run"), false);
+  } finally {
+    running().delete("panel-run");
+    running().delete("panel-claude");
+    rmSync(inbox, { recursive: true, force: true });
+    rmSync(join(tmpdir(), "pi-subagents-inbox", "panel-claude-surface"), { recursive: true, force: true });
+  }
+});
+
+test("widget clicável, /agents e Ctrl+Alt+S abrem o painel", async () => {
+  assert.ok(commands.has("agents"));
+  assert.ok(shortcuts.has("ctrl+alt+s"));
+  const widgetCalls: any[] = [];
+  const customCalls: any[] = [];
+  const notices: Array<[string, string]> = [];
+  const uiCtx: any = {
+    cwd: tempDir("panel-ui"),
+    hasUI: true,
+    sessionManager: { getBranch: () => [] },
+    ui: {
+      notify: (message: string, level: string) => notices.push([message, level]),
+      setWidget: (id: string, factory: any, opts: any) => widgetCalls.push({ id, factory, opts }),
+      custom: (factory: any, options: any) =>
+        new Promise((resolve) => {
+          const component = factory(
+            { requestRender() {}, terminal: { rows: 24 } },
+            theme,
+            {},
+            resolve,
+          );
+          customCalls.push({ component, options, resolve });
+        }),
+    },
+  };
+  if (sessionStart) sessionStart({}, uiCtx);
+  const a = makeRunning({ id: "w1", name: "alpha", agent: "Explore", sessionFile: join(ROOT, "w1.jsonl") });
+  const b = makeRunning({ id: "w2", name: "beta", sessionFile: join(ROOT, "w2.jsonl") });
+  running().set(a.id, a);
+  running().set(b.id, b);
+  try {
+    T.updateWidget();
+    const entry = widgetCalls.at(-1)!;
+    assert.equal(entry.id, "subagent-status");
+    assert.equal(entry.opts?.placement, "aboveEditor");
+    const widget = entry.factory({}, theme);
+    assert.match(widget.render(80).join("\n"), /clique/);
+    assert.equal(widget.handleMouse({ type: "click", button: "right", y: 1 }), undefined);
+    assert.deepEqual(
+      widget.handleMouse({ type: "click", button: "left", y: 2, x: 1, width: 80 }),
+      { handled: true },
+    );
+    await waitForCondition(() => customCalls.length === 1);
+    assert.equal(customCalls[0].options.overlay, true);
+    const panelText = customCalls[0].component.render(80).join("\n");
+    assert.match(panelText, /Subagents/);
+    assert.match(panelText, /beta/);
+    customCalls[0].component.handleInput("\x1b");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const cmdPromise = commands.get("agents").handler("", uiCtx);
+    await waitForCondition(() => customCalls.length === 2);
+    customCalls[1].component.handleInput("\x1b");
+    await cmdPromise;
+
+    const shortcutPromise = shortcuts.get("ctrl+alt+s").handler(uiCtx);
+    await waitForCondition(() => customCalls.length === 3);
+    customCalls[2].component.handleInput("\x1b");
+    await shortcutPromise;
+
+    running().clear();
+    await commands.get("agents").handler("", uiCtx);
+    assert.match(notices.at(-1)?.[0] ?? "", /Nenhum subagente rodando/);
+
+    running().set(a.id, a);
+    const failNotices: Array<[string, string]> = [];
+    const failingCtx: any = {
+      hasUI: true,
+      ui: {
+        notify: (message: string, level: string) => failNotices.push([message, level]),
+        custom: async () => {
+          throw new Error("boom overlay");
+        },
+      },
+    };
+    await T.openSubagentPanel(failingCtx);
+    assert.match(failNotices.at(-1)?.[0] ?? "", /Falha ao abrir painel/);
+    await T.openSubagentPanel(undefined);
+    await T.openSubagentPanel({ hasUI: false, ui: {} });
+  } finally {
+    for (const call of customCalls) call.resolve?.(undefined);
+    running().clear();
+    rmSync(uiCtx.cwd, { recursive: true, force: true });
+    if (sessionShutdown) sessionShutdown({}, { hasUI: false, ui: {} });
+  }
+});
+
+test("parar subagente em execução encerra e entrega resultado stopped", async () => {
+  setFakePath();
+  process.env.FAKE_PI_MODE = "slow";
+  const sessionDir = tempDir("slow-sess");
+  const { ctx } = makeCtx({
+    sessionDir,
+    sessionId: "parent-slow",
+    sessionFile: join(tempDir("parent-slow"), "p.jsonl"),
+  });
+  const name = "slow-stop";
+  let id: string | undefined;
+  let inbox: string | undefined;
+  try {
+    const started = await execTool("subagent", { agent: "Explore", task: "rodar lento", name }, ctx);
+    assert.equal(started.details.status, "started");
+    id = started.details.id;
+    const runningEntry = T.runningSubagents.get(id);
+    assert.ok(runningEntry, "subagente registrado em runningSubagents");
+    await waitForCondition(
+      () => existsSync(runningEntry.sessionFile) && readFileSync(runningEntry.sessionFile, "utf8").includes("tarefa lenta"),
+      3000,
+    );
+
+    assert.deepEqual(T.sendSubagentPanelMessage(id, "siga em frente"), { ok: true });
+    inbox = join(tmpdir(), "pi-subagents-inbox", runningEntry.surface.replace(/[^A-Za-z0-9._-]/g, "_"));
+    assert.equal(readdirSync(inbox).length, 1);
+
+    assert.equal(T.stopRunningSubagentById(id), true);
+    const resultMsg = await waitForMessage(
+      (entry) => entry.message.customType === "subagent_result" && entry.message.details?.name === name,
+      5000,
+    );
+    assert.equal(resultMsg.message.details.stopped, true);
+    assert.equal(resultMsg.message.details.exitCode, 143);
+    assert.match(resultMsg.message.content, /stopped by user/);
+    assert.match(resultMsg.message.content, /parcial do fake pi/);
+    await waitForCondition(() => !T.runningSubagents.has(id!), 2000);
+    assert.equal(T.stopRunningSubagentById(id!), false);
+  } finally {
+    if (id && T.runningSubagents.has(id)) {
+      T.stopRunningSubagentById(id);
+    }
+    if (inbox) rmSync(inbox, { recursive: true, force: true });
+  }
+});
+
+test("shouldUseNativeSubagents respeita env, UI e tmux disponível", () => {
+  const dir = tempDir("fake-tmux-env");
+  const fake = join(dir, "tmux");
+  writeFileSync(fake, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  try {
+    delete process.env.PI_SUBAGENTS_NATIVE;
+    delete process.env.TMUX;
+    process.env.PI_SUBAGENTS_TMUX_BIN = fake;
+    assert.equal(T.shouldUseNativeSubagents({ mode: "tui", hasUI: true }), true);
+    assert.equal(T.shouldUseNativeSubagents({ mode: "tui", hasUI: false }), false);
+    assert.equal(T.shouldUseNativeSubagents({ mode: "print", hasUI: true }), false);
+    assert.equal(T.shouldUseNativeSubagents(undefined), false);
+
+    process.env.PI_SUBAGENTS_NATIVE = "0";
+    assert.equal(T.shouldUseNativeSubagents({ mode: "tui", hasUI: true }), false);
+    process.env.PI_SUBAGENTS_NATIVE = "1";
+    assert.equal(T.shouldUseNativeSubagents({ mode: "print", hasUI: false }), true);
+    process.env.PI_SUBAGENTS_TMUX_BIN = join(dir, "missing-tmux");
+    assert.equal(T.shouldUseNativeSubagents({ mode: "tui", hasUI: true }), false);
+
+    assert.equal(T.withDoneSentinel("echo Hi"), "echo Hi; __pi_sub_code=$?; echo '__SUBAGENT_DONE_'$__pi_sub_code'__'; exit $__pi_sub_code");
+  } finally {
+    delete process.env.PI_SUBAGENTS_NATIVE;
+    delete process.env.PI_SUBAGENTS_TMUX_BIN;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("openSubagentChat valida backend e delega ao tmux", async () => {
+  const dir = tempDir("open-chat-ctrl");
+  const fake = join(dir, "tmux");
+  const log = join(dir, "tmux.log");
+  writeFileSync(
+    fake,
+    `#!/bin/bash
+printf '%s\\n' "$*" >> '${log}'
+case " $* " in
+  *" list-panes "*) printf '0::%s\\n' ${process.pid}; exit 0;;
+  *" -V "*) echo "tmux 3.8"; exit 0;;
+esac
+exit 0
+`,
+    { mode: 0o755 },
+  );
+  running().set(
+    "headless-chat",
+    makeRunning({ id: "headless-chat", name: "headless", surface: "proc-headless-chat" }),
+  );
+  running().set(
+    "native-chat",
+    makeRunning({ id: "native-chat", name: "native", surface: "proc.native-chat", native: true }),
+  );
+  try {
+    assert.match(T.openSubagentChat("missing").error, /não está mais rodando/);
+    assert.match(T.openSubagentChat("headless-chat").error, /modo headless/);
+    const controller = T.createSubagentPanelController();
+    assert.match(controller.openChat("missing").error, /não está mais rodando/);
+    assert.equal(T.toPanelItem(running().get("native-chat")).native, true);
+
+    process.env.PI_SUBAGENTS_TMUX_BIN = fake;
+    process.env.PI_SUBAGENTS_TMUX_SOCKET = `open-chat-${process.pid}`;
+    process.env.TMUX = "/tmp/tmux-1000/default,1,0";
+
+    const widgetCalls: any[] = [];
+    const notices: Array<[string, string]> = [];
+    const customCalls: any[] = [];
+    const uiCtx: any = {
+      hasUI: true,
+      mode: "tui",
+      ui: {
+        setWidget: (id: string, factory: any, opts: any) => widgetCalls.push({ id, factory, opts }),
+        notify: (message: string, level: string) => notices.push([message, level]),
+        custom: (factory: any, options: any) => {
+          customCalls.push({ factory, options });
+          return Promise.resolve(undefined);
+        },
+      },
+    };
+    if (sessionStart) sessionStart({}, uiCtx);
+    T.updateWidget();
+    const widgetEntry = widgetCalls.at(-1);
+    assert.equal(widgetEntry.id, "subagent-status");
+    const widget = widgetEntry.factory({}, theme);
+    assert.equal(widget.handleMouse({ type: "click", button: "right", y: 2 }), undefined);
+
+    // Clique na linha nativa (2ª linha) abre o chat nativo direto, sem painel.
+    assert.deepEqual(widget.handleMouse({ type: "click", button: "left", y: 2 }), { handled: true });
+    await waitForCondition(() => existsSync(log) && readFileSync(log, "utf8").includes("display-popup"));
+    assert.equal(customCalls.length, 0);
+
+    // Clique na linha headless/borda abre o painel de logs.
+    assert.deepEqual(widget.handleMouse({ type: "click", button: "left", y: 1 }), { handled: true });
+    await waitForCondition(() => customCalls.length === 1);
+    widget.handleMouse({ type: "click", button: "left", y: 0 });
+    await waitForCondition(() => customCalls.length === 2);
+
+    const opened = T.openSubagentChat("native-chat");
+    assert.equal(opened.ok, true);
+    assert.equal(notices.length, 0);
+  } finally {
+    running().delete("headless-chat");
+    running().delete("native-chat");
+    delete process.env.PI_SUBAGENTS_TMUX_BIN;
+    delete process.env.PI_SUBAGENTS_TMUX_SOCKET;
+    delete process.env.TMUX;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test(
+  "subagente nativo em tmux entrega resultado, para com SIGTERM e limpa sessão",
+  { skip: !isTmuxAvailable() },
+  async () => {
+    setFakePath();
+    process.env.PI_SUBAGENTS_NATIVE = "1";
+    process.env.PI_SUBAGENTS_TMUX_SOCKET = `native-test-${process.pid}-${Date.now()}`;
+    delete process.env.PI_SUBAGENTS_TMUX_BIN;
+    try {
+      process.env.FAKE_PI_MODE = "native-ok";
+      const sessionDir = tempDir("native-sess");
+      const { ctx } = makeCtx({
+        sessionDir,
+        sessionId: "parent-native",
+        sessionFile: join(tempDir("parent-native"), "p.jsonl"),
+      });
+      const nativeCtx = { ...ctx, mode: "tui", hasUI: true };
+
+      const started = await execTool(
+        "subagent",
+        { agent: "Explore", task: "tarefa nativa", name: "native-ok" },
+        nativeCtx,
+      );
+      assert.equal(started.details.status, "started");
+      assert.equal(started.details.native, true);
+      const runId = started.details.id;
+      const script = readFileSync(started.details.launchScriptFile, "utf8");
+      assert.match(script, / pi --session /);
+      assert.doesNotMatch(script, /--print/);
+
+      const okMsg = await waitForMessage(
+        (entry) =>
+          entry.message.customType === "subagent_result" &&
+          entry.message.details?.name === "native-ok",
+        6000,
+      );
+      assert.equal(okMsg.message.details.exitCode, 0);
+      assert.match(okMsg.message.content, /Nativo ok do fake pi/);
+      await waitForCondition(() => !T.runningSubagents.has(runId), 2000);
+
+      process.env.FAKE_PI_MODE = "slow";
+      const startedSlow = await execTool(
+        "subagent",
+        { agent: "Explore", task: "lenta nativa", name: "native-slow" },
+        nativeCtx,
+      );
+      assert.equal(startedSlow.details.native, true);
+      const slowId = startedSlow.details.id;
+      const slowRun = T.runningSubagents.get(slowId);
+      assert.ok(slowRun, "subagente lento registrado");
+      assert.equal(slowRun.native, true);
+      assert.equal(T.toPanelItem(slowRun).native, true);
+      await waitForCondition(
+        () =>
+          existsSync(slowRun.sessionFile) &&
+          readFileSync(slowRun.sessionFile, "utf8").includes("tarefa lenta"),
+        3000,
+      );
+      await waitForCondition(() => tmuxPaneInfo(slowRun.surface).exists, 3000);
+      assert.equal(tmuxPaneInfo(slowRun.surface).dead, false);
+      assert.equal(T.stopRunningSubagentById(slowId), true);
+      const stoppedMsg = await waitForMessage(
+        (entry) =>
+          entry.message.customType === "subagent_result" &&
+          entry.message.details?.name === "native-slow",
+        6000,
+      );
+      assert.equal(stoppedMsg.message.details.stopped, true);
+      assert.equal(stoppedMsg.message.details.exitCode, 143);
+      await waitForCondition(() => !T.runningSubagents.has(slowId), 2000);
+      await waitForCondition(() => !tmuxPaneInfo(slowRun.surface).exists, 2000);
+    } finally {
+      for (const id of [...T.runningSubagents.keys()]) T.stopRunningSubagentById(id);
+      killTmuxServer();
+      delete process.env.PI_SUBAGENTS_NATIVE;
+      delete process.env.PI_SUBAGENTS_TMUX_SOCKET;
+    }
+  },
+);

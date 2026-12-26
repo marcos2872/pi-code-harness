@@ -19,6 +19,13 @@ import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import {
+  closeTmuxSession,
+  startTmuxSession,
+  stopTmuxSession,
+  tmuxCapture,
+  tmuxPaneInfo,
+} from "./tmux.ts";
 
 // ── Disponibilidade ──
 
@@ -44,18 +51,44 @@ export function shellEscape(s: string): string {
 // ── Estado por surface ──
 
 interface SurfaceState {
+  backend: "process" | "tmux";
   child?: ChildProcess;
   output: string[];
   exitCode?: number | null;
+  stopRequested?: boolean;
+  forceKillTimer?: ReturnType<typeof setTimeout>;
+  tmuxStarted?: boolean;
+  tmuxScreen?: string;
 }
 
 const surfaces = new Map<string, SurfaceState>();
 const MAX_OUTPUT_LINHAS = 400;
+export const SURFACE_STOP_GRACE_MS = 2_000;
+export const SURFACE_CLOSE_GRACE_MS = 3_000;
+
+function killProcessTree(child: ChildProcess | undefined, sig: NodeJS.Signals): void {
+  if (!child) return;
+  try {
+    if (process.platform !== "win32" && child.pid) process.kill(-child.pid, sig);
+    else child.kill(sig);
+  } catch {
+    try {
+      child.kill(sig);
+    } catch {}
+  }
+}
+
+function clearForceKillTimer(atual: SurfaceState): void {
+  if (atual.forceKillTimer) {
+    clearTimeout(atual.forceKillTimer);
+    atual.forceKillTimer = undefined;
+  }
+}
 
 function estado(surface: string): SurfaceState {
   let atual = surfaces.get(surface);
   if (!atual) {
-    atual = { output: [] };
+    atual = { backend: "process", output: [] };
     surfaces.set(surface, atual);
   }
   return atual;
@@ -81,10 +114,10 @@ export function inboxDir(surface: string): string {
  * Reserva um surface para um subagent. Nome do processo filho é só rótulo:
  * o spawn de verdade acontece no `sendLongCommand`/`sendCommand`.
  */
-export function createSurface(name: string): string {
+export function createSurface(name: string, options?: { native?: boolean }): string {
   const limpo = (name || "subagent").replace(/[^A-Za-z0-9._-]/g, "_");
   const surface = `proc-${limpo}-${Math.random().toString(16).slice(2, 8)}`;
-  estado(surface);
+  surfaces.set(surface, { backend: options?.native ? "tmux" : "process", output: [] });
   return surface;
 }
 
@@ -93,28 +126,49 @@ export function createSurfaceSplit(name: string, _direction: "left" | "right" | 
   return createSurface(name);
 }
 
-/** Roda o comando num `bash` e guarda a saída; é o único ponto que dá spawn. */
+/** Roda o comando num `bash` (ou pane tmux nativo) e guarda a saída; é o único ponto que dá spawn. */
 export function sendCommand(surface: string, command: string): void {
   const atual = estado(surface);
-  if (atual.child) {
+  if (atual.child || atual.tmuxStarted) {
     throw new Error(`Surface ${surface} já está rodando um processo.`);
   }
 
+  if (atual.backend === "tmux") {
+    atual.tmuxStarted = true;
+    atual.exitCode = undefined;
+    atual.tmuxScreen = "";
+    atual.stopRequested = false;
+    clearForceKillTimer(atual);
+    const result = startTmuxSession(surface, command);
+    if (!result.ok) {
+      const detail = result.stderr.trim() || result.error || "tmux falhou";
+      atual.tmuxScreen = `erro ao iniciar o subagent: ${detail}`;
+      atual.exitCode = 1;
+    }
+    return;
+  }
+
+  const detached = process.platform !== "win32";
   const child = spawn("bash", ["-lc", command], {
     stdio: ["ignore", "pipe", "pipe"],
     env: process.env,
+    detached,
   });
   atual.child = child;
   atual.exitCode = undefined;
+  atual.stopRequested = false;
+  clearForceKillTimer(atual);
 
   child.stdout?.on("data", (data: Buffer) => guardarSaida(surface, data.toString("utf8")));
   child.stderr?.on("data", (data: Buffer) => guardarSaida(surface, data.toString("utf8")));
   child.on("exit", (code) => {
     atual.exitCode = code;
+    clearForceKillTimer(atual);
   });
   child.on("error", (error: Error) => {
     guardarSaida(surface, `erro ao iniciar o subagent: ${error.message}`);
     atual.exitCode = 1;
+    clearForceKillTimer(atual);
   });
 }
 
@@ -152,10 +206,29 @@ export function sendMessage(surface: string, text: string): void {
   writeFileSync(join(dir, nome), JSON.stringify({ text }), "utf8");
 }
 
+function refreshTmuxSurface(surface: string, atual: SurfaceState): void {
+  const info = tmuxPaneInfo(surface);
+  if (!info.exists) {
+    if (atual.exitCode === undefined) atual.exitCode = 1;
+    return;
+  }
+  if (info.dead && atual.exitCode === undefined) atual.exitCode = info.exitCode ?? 1;
+  const screen = tmuxCapture(surface);
+  if (screen !== null) atual.tmuxScreen = screen;
+}
+
 /** Últimas linhas da saída capturada (o antigo "ler a tela"). */
 export function readScreen(surface: string, lines = 50): string {
   const atual = surfaces.get(surface);
   if (!atual) return "";
+  if (atual.backend === "tmux") {
+    if (atual.tmuxStarted) refreshTmuxSurface(surface, atual);
+    const text = atual.tmuxScreen ?? "";
+    if (!text) return "";
+    const all = text.split(/\r?\n/);
+    while (all.length > 1 && all[all.length - 1] === "") all.pop();
+    return all.slice(-Math.max(1, lines)).join("\n") + "\n";
+  }
   return atual.output.slice(-Math.max(1, lines)).join("\n") + "\n";
 }
 
@@ -163,18 +236,52 @@ export async function readScreenAsync(surface: string, lines = 50): Promise<stri
   return readScreen(surface, lines);
 }
 
-/** Encerra o processo do subagent, se ainda estiver vivo. */
+/** Encerra o processo do subagent (ou a sessão tmux nativa), se ainda estiver vivo. */
 export function closeSurface(surface: string): void {
   const atual = surfaces.get(surface);
   if (!atual) return;
+  if (atual.backend === "tmux") {
+    closeTmuxSession(surface);
+    surfaces.delete(surface);
+    rmSync(inboxDir(surface), { recursive: true, force: true });
+    return;
+  }
   if (atual.child && atual.exitCode === undefined) {
-    atual.child.kill("SIGTERM");
-    setTimeout(() => {
-      if (atual.exitCode === undefined) atual.child?.kill("SIGKILL");
-    }, 3000);
+    clearForceKillTimer(atual);
+    killProcessTree(atual.child, "SIGTERM");
+    const timer = setTimeout(() => {
+      if (atual.exitCode === undefined) killProcessTree(atual.child, "SIGKILL");
+    }, SURFACE_CLOSE_GRACE_MS);
+    timer.unref?.();
   }
   surfaces.delete(surface);
   rmSync(inboxDir(surface), { recursive: true, force: true });
+}
+
+/**
+ * Pede ao processo do subagent para parar, sem remover o estado do surface:
+ * o watcher ainda observa a saída e o closeSurface faz a limpeza final.
+ */
+export function stopSurface(surface: string): boolean {
+  const atual = surfaces.get(surface);
+  if (!atual || atual.exitCode !== undefined || atual.stopRequested) return false;
+  if (atual.backend === "tmux") {
+    if (!atual.tmuxStarted) return false;
+    const info = tmuxPaneInfo(surface);
+    if (!info.exists || info.dead) return false;
+    if (!stopTmuxSession(surface)) return false;
+    atual.stopRequested = true;
+    return true;
+  }
+  if (!atual.child) return false;
+  atual.stopRequested = true;
+  killProcessTree(atual.child, "SIGTERM");
+  clearForceKillTimer(atual);
+  atual.forceKillTimer = setTimeout(() => {
+    if (atual.exitCode === undefined) killProcessTree(atual.child, "SIGKILL");
+  }, SURFACE_STOP_GRACE_MS);
+  atual.forceKillTimer.unref?.();
+  return true;
 }
 
 // ── Espera pelo fim ──

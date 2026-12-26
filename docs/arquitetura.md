@@ -158,7 +158,7 @@ Detalhes completos em [Extensões e browser](extensoes.md).
 - **`pi/extensions/quota.ts`** + `pi/lib/quota.ts`: `/cota`, status no rodapé/painel para Copilot e OpenCode Go; em headless não consulta rede no startup.
 - **`pi/extensions/browser-relay.ts`** + `browser/`: relay WebSocket/HTTP local e extensão Chrome MV3 que executa as tools `browser_*`.
 - **`pi/extensions/web-fetch.ts`**: leitura de URLs (HTML/PDF/texto) em markdown; dependências npm no `package.json`.
-- **`pi/subagents/**`** + `pi/agents/*.md`: sistema único de subagentes; perfis unificados, mailbox, `ask_question`, model picker, status e `safe_bash`.
+- **`pi/subagents/**`** + `pi/agents/*.md`: sistema único de subagentes; perfis unificados, mailbox, `ask_question`, model picker, status e `safe_bash`. Painel `panel.ts`/`panel-core.ts` lê o transcript incremental do JSONL, acompanha atividade, envia mensagem pelo inbox e para o processo (process group em `surface.ts`). `tmux.ts` adiciona o backend nativo: cada filho Pi roda interativo (`pi --session`, sem `--print`) num pane tmux dedicado (`remain-on-exit`), com chat aberto por `display-popup`/janela de terminal e fallback para `pi --print` quando tmux/TUI não estão disponíveis.
 
 ### Sandbox dos subagentes
 Filhos são processes `pi --print` iniciados com `--no-extensions` + `--tools` allowlist + `-e` explícito apenas das extensões necessárias (`subagent-done.ts`, `mailbox.ts`, `guard.ts`, e `subagents/index.ts`/`web-fetch.ts`/`safe-bash.ts` conforme o perfil). O perfil controla tools, prompt, sessão (`standalone`/`lineage-only`/`fork`), auto-exit, modelo e permissão de delegação (`subagent_agents` → `PI_SUBAGENT_ALLOWED`). O filho recebe identidade em `--append-system-prompt` (ou `--system-prompt` com `system-prompt: replace`).
@@ -188,6 +188,7 @@ O opt-out por projeto fica fora da sessão em `.pi/action-guard.json` (ver [Conf
 - `tests/*.test.ts`: prompt, reminders, action-guard, file-state, tasks, plan-mode, compaction, skills/agents, unified-agents e load (carregamento real do pacote em agent-dir isolado).
 - `pi/lib/*.test.ts`: `guard-rules.test.ts`, `guard-toggle.test.ts`, `quota.test.ts`.
 - `pi/subagents/config.test.ts`: `resolveAgentModel`, `readConfig`/`writeConfig`, `filterModels`.
+- `pi/subagents/panel-core.test.ts` e `panel.test.ts`: leitura incremental do JSONL/formatacão e painel (lista, transcript, composer, stop, histórico, Claude). `surface.test.ts` cobre `stopSurface`/grupo de processos.
 - `scripts/smoke.sh`: roda todos os testes e `pi --agent-dir <tmp> -e "$ROOT" --help`, verificando a flag `--pi-code-plan-auto-approve` e ausência de erros de carregamento.
 - `scripts/benchmark.sh`: compara Pi padrão vs pacote `pi-code` em 3 fixtures; grava `docs/benchmark.md`.
 - Comandos de desenvolvimento e Makefile: [Desenvolvimento](desenvolvimento.md).

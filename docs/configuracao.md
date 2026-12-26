@@ -49,6 +49,8 @@ Resolvido por `--agent-dir`, `PI_CODING_AGENT_DIR` ou `~/.pi/agent`:
 | `$XDG_CACHE_HOME/pi-browser/capturas` (ou `~/.cache/pi-browser/capturas`) | Capturas/screenshots gravadas (`0600`). |
 | `~/.pi-browser` | Workspace da extensão Chrome. |
 | `<sessionDir>/artifacts/<session-id>/` | Scripts de launch, prompts e atividade de subagentes. |
+| `$TMPDIR/pi-code-subagents/tmux-<pid>.conf` | Config do servidor tmux dedicado (`remain-on-exit`, status off, histórico 10000 linhas). |
+| `$TMPDIR/pi-code-subagents/attach-*.sh` | Scripts de attach usados ao abrir o chat nativo numa janela de terminal. |
 
 ## Arquivos de configuração JSON
 
@@ -188,6 +190,11 @@ Templates do pacote: `plan.md`, `review.md`, `verify.md`. `/review` e `/verify` 
 | `PI_CODING_AGENT_DIR` | Pi/agentes/ai-memory | Agent dir alternativo (equivale a `--agent-dir`); resolve `auth.json`, `subagents.json`, `agents/` e o destino de `extensions/ai-memory-pi.ts` gerado pelo `make sync`/`make sync-local`. |
 | `PONYTAIL_DEFAULT_MODE` | ponytail (pacote Pi) | Nível inicial do ponytail (`lite`, `full`, `ultra`, `off`; default `full`); também configurável em `~/.config/ponytail/config.json` (`defaultMode`). |
 | `PI_SUBAGENT_*` | interno dos filhos | `PI_SUBAGENT_AGENT`, `PI_SUBAGENT_NAME`, `PI_SUBAGENT_ALLOWED`, `PI_SUBAGENT_SESSION`, `PI_SUBAGENT_ID`, `PI_SUBAGENT_AUTO_EXIT`, `PI_SUBAGENT_INBOX`, `PI_SUBAGENT_ACTIVITY_FILE`, `PI_SUBAGENT_SURFACE`, `PI_SUBAGENT_SHELL_READY_DELAY_MS` (delay opcional de shell ready em ms) são definidos pelo `subagents` ao iniciar/retomar filhos. |
+| `PI_SUBAGENTS_NATIVE` | `0`/`1` | Força desligar/ligar o backend tmux com Pi interativo; sem a variável, liga quando o Pi pai está em TUI (`mode=tui`, `hasUI`) e `tmux` está disponível, senão usa `pi --print` headless. |
+| `PI_SUBAGENTS_TMUX_BIN` | `tmux` | Binário tmux usado nas sessões nativas e no `display-popup`. |
+| `PI_SUBAGENTS_TMUX_SOCKET` | `pi-code-subagents-<pid>` | Nome do servidor tmux dedicado aos subagentes (isola do tmux do usuário). |
+| `PI_SUBAGENTS_TERMINAL` | detectado | Executável de terminal usado para abrir o chat nativo fora do tmux (ex.: `ghostty`, `foot`, `alacritty`); se ausente, usa Ghostty/terminal conhecido do PATH. |
+| `PI_SUBAGENTS_AMBIENT_TMUX_BIN` | `tmux` | Cliente tmux usado para `display-popup` quando o Pi roda dentro do tmux. |
 | `PI_CLAUDE_SENTINEL` | exceção funcional | Sentinela para o backend opcional `cli: "claude"` do `pi/subagents`. |
 | `HOME` | runtime | Base do workspace `~/.pi-browser`, de `~/.local/bin/ai-memory`, dos dados `~/.local/share/ai-memory` e de `~/.cache/...`. |
 | `XDG_RUNTIME_DIR`, `XDG_CACHE_HOME` | runtime | Onde ficam `pi-browser/relay.json` e as capturas do browser. |
