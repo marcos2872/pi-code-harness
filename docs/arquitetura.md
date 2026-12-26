@@ -59,14 +59,14 @@ O pacote também expõe `skills/` e `prompts/` no manifesto (`pi.skills`, `pi.pr
 
 | Evento Pi | Quem escuta | O que acontece |
 |---|---|---|
-| `session_start` | `reminders`, `file-state`, `action-guard`, `tasks`, `plan-mode`, `deferred`, `quota`, `browser-relay`, `subagents` | Restaura estado persistido em entries da sessão; ativa `grep`/`find`/`ls`/`tool_search`/`codemode`; monta o contexto de sessão; inicia o relay do browser; com UI, inicia a consulta periódica de quotas. |
+| `session_start` | `reminders`, `file-state`, `action-guard`, `tasks`, `plan-mode`, `deferred`, `quota`, `browser-relay`, `subagents`, `background-shells-ui` | Restaura estado persistido em entries da sessão; ativa `grep`/`find`/`ls`/`tool_search`/`codemode`; monta o contexto de sessão; inicia o relay do browser; com UI, inicia a consulta periódica de quotas e liga o widget dos shells em segundo plano. |
 | `session_tree` | `file-state`, `action-guard`, `tasks`, `plan-mode` | Reconstrói o estado a partir do branch atual (troca de branch/árvore de sessão). |
 | `before_agent_start` | `reminders`, `plan-mode`, `index`, `skills`, `deferred` | Injeta `sections.pi_code_context`; injeta/remove `sections.plan_mode`; monta `options.customPrompt` com o template + snippets/guidelines das tools ativas; captura a lista de skills; garante tools ativas. |
 | `tool_call` | `guard`, `file-state`, `plan-mode`, `action-guard`, `subagent-done` (filhos) | Aplica bloqueios rígidos, read-before-edit, restrições de plan mode e confirmação/bloqueio de ações de risco; registra atividade no filho. |
 | `tool_result` | `file-state`, `subagent-done` (filhos) | Registra hash de `read`/`edit`/`write` bem-sucedidos; registra resultado de tools para status do filho. |
 | `session_before_compact` | `compaction` | Substitui a compactação padrão por um resumo em 9 seções; retorna `undefined` em erro/abort para o fallback nativo. |
 | `resources_discover` | `reminders` | Registra `.pi/skills` e `.pi/prompts` do projeto quando existem. |
-| `session_shutdown` | `quota`, `subagent-done` (filhos), `mailbox` (filhos) | Limpa timers e watchdogs. |
+| `session_shutdown` | `quota`, `subagent-done` (filhos), `mailbox` (filhos), `background-shells-ui` | Limpa timers, watchdogs e o widget de shells em segundo plano. |
 
 ## Módulos do núcleo (`src/`)
 
@@ -132,9 +132,11 @@ Define `DEFERRED_TOOL_NAMES` (`task_create`, `task_update`, `task_get`, `task_li
 - Em `before_agent_start` guarda as skills descobertas em `systemPromptOptions.skills`.
 - Tool `skill({ skill, args? })`: procura pelo nome exato, retorna `Base directory for this skill: ...` + conteúdo do `SKILL.md` + bloco opcional `Arguments for this skill invocation: ...`; lança `Unknown skill` listando as disponíveis.
 
-### `background-bash.ts`
+### `background-bash.ts`, `background-shells.ts` e `background-shells-ui.ts`
 - Tool `bash_background({ command, timeout?, description? })` com exposição `codemode` e saída estruturada `{ id, command }`; timeout em segundos (default 600, mínimo 1, máximo 7200).
-- Executa `bash -lc` em processo detached (kill do grupo em timeout: SIGTERM e SIGKILL após 2s), captura stdout/stderr (limite de buffer 200k chars), guarda os últimos 8000 chars no resultado.
+- Executa `bash -lc` em processo detached (kill do grupo em timeout ou parada manual: SIGTERM e SIGKILL após 2s), captura stdout/stderr (limite de buffer 200k chars), guarda os últimos 8000 chars no resultado e transmite cada chunk ao store em tempo real.
+- `BackgroundShellStore` (global por processo para sobreviver a `/reload`) mantém shells em paralelo por `id`, saída até 200k por shell, histórico das últimas 20 concluídas e callbacks de parada; status possíveis: `running`, `completed`, `failed`, `timed_out` e `stopped`.
+- UI: widget acima do editor com a contagem de shells rodando (clique abre o painel no modo fullscreen), comando `/bg`, atalho `Ctrl+Alt+B` e painel overlay com lista de shells, logs ao vivo com follow/scroll e `k` para parar o shell selecionado; `Esc` fecha e devolve o foco ao editor.
 - Devolve imediatamente `Started background command #bg-...` com orientação para não fazer polling.
 - Ao terminar, envia mensagem `customType: "pi-code.bash-background"` com `<task-notification>` (id, status, exit-code, command, output), `display: true`, `triggerTurn: true`, `deliverAs: "followUp"`.
 

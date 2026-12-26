@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createCollapsibleMessage } from "../pi/lib/collapsible-message.ts";
+import { BackgroundShellStore } from "./background-shells.ts";
 
 export interface BackgroundResult {
   id: string;
   command: string;
-  status: "completed" | "failed" | "timed_out";
+  status: "completed" | "failed" | "timed_out" | "stopped";
   exitCode: number | null;
   output: string;
   durationMs: number;
@@ -20,48 +21,65 @@ function tail(text: string, maxChars = 8000): string {
 
 export function runBackgroundCommand(
   command: string,
-  options: { cwd: string; timeoutMs?: number; shell?: string; id?: string },
-): { id: string; done: Promise<BackgroundResult> } {
+  options: {
+    cwd: string;
+    timeoutMs?: number;
+    shell?: string;
+    id?: string;
+    onOutput?: (chunk: string) => void;
+  },
+): { id: string; done: Promise<BackgroundResult>; stop: () => boolean } {
   const id = options.id ?? `bg-${randomUUID().slice(0, 8)}`;
   const startedAt = Date.now();
   const timeoutMs = options.timeoutMs ?? 600_000;
   const shell = options.shell || "bash";
 
-  const done = new Promise<BackgroundResult>((resolve) => {
-    const detached = process.platform !== "win32";
-    const child = spawn(shell, ["-lc", command], {
-      cwd: options.cwd,
-      env: process.env,
-      stdio: ["ignore", "pipe", "pipe"],
-      detached,
-    });
-    const killTree = (sig: NodeJS.Signals) => {
+  let finished = false;
+  let stopRequested = false;
+  let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const detached = process.platform !== "win32";
+  const child = spawn(shell, ["-lc", command], {
+    cwd: options.cwd,
+    env: process.env,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached,
+  });
+  const killTree = (sig: NodeJS.Signals) => {
+    try {
+      if (detached && child.pid) process.kill(-child.pid, sig);
+      else child.kill(sig);
+    } catch {
       try {
-        if (detached && child.pid) process.kill(-child.pid, sig);
-        else child.kill(sig);
-      } catch {
-        try {
-          child.kill(sig);
-        } catch {}
-      }
-    };
-    let output = "";
-    const append = (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-      if (output.length > 200_000) output = output.slice(-200_000);
-    };
-    child.stdout.on("data", append);
-    child.stderr.on("data", append);
+        child.kill(sig);
+      } catch {}
+    }
+  };
 
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killTree("SIGTERM");
-      setTimeout(() => killTree("SIGKILL"), 2000).unref?.();
-    }, timeoutMs);
+  let output = "";
+  const append = (chunk: Buffer) => {
+    const text = chunk.toString("utf8");
+    output += text;
+    if (output.length > 200_000) output = output.slice(-200_000);
+    options.onOutput?.(text);
+  };
+  child.stdout.on("data", append);
+  child.stderr.on("data", append);
 
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    if (finished || stopRequested) return;
+    timedOut = true;
+    killTree("SIGTERM");
+    forceKillTimer = setTimeout(() => killTree("SIGKILL"), 2000);
+    forceKillTimer.unref?.();
+  }, timeoutMs);
+
+  const done = new Promise<BackgroundResult>((resolve) => {
     child.on("error", (err) => {
+      finished = true;
       clearTimeout(timer);
+      if (forceKillTimer) clearTimeout(forceKillTimer);
       resolve({
         id,
         command,
@@ -73,12 +91,16 @@ export function runBackgroundCommand(
     });
 
     child.on("close", (code) => {
+      finished = true;
       clearTimeout(timer);
+      if (forceKillTimer) clearTimeout(forceKillTimer);
       const status: BackgroundResult["status"] = timedOut
         ? "timed_out"
-        : code === 0
-          ? "completed"
-          : "failed";
+        : stopRequested
+          ? "stopped"
+          : code === 0
+            ? "completed"
+            : "failed";
       resolve({
         id,
         command,
@@ -90,7 +112,16 @@ export function runBackgroundCommand(
     });
   });
 
-  return { id, done };
+  const stop = (): boolean => {
+    if (finished || stopRequested || child.exitCode !== null) return false;
+    stopRequested = true;
+    killTree("SIGTERM");
+    forceKillTimer = setTimeout(() => killTree("SIGKILL"), 2000);
+    forceKillTimer.unref?.();
+    return true;
+  };
+
+  return { id, done, stop };
 }
 
 const BashBackgroundParams = Type.Object({
@@ -138,7 +169,10 @@ function parseNotification(content: string): NotificationFields {
   };
 }
 
-export function installBackgroundBash(pi: ExtensionAPI): void {
+export function installBackgroundBash(
+  pi: ExtensionAPI,
+  store = new BackgroundShellStore(),
+): BackgroundShellStore {
   pi.registerTool({
     name: "bash_background",
     label: "Bash Background",
@@ -149,11 +183,25 @@ export function installBackgroundBash(pi: ExtensionAPI): void {
     exposure: "codemode",
     async execute(_id, params, _signal, _onUpdate, ctx) {
       const timeoutSeconds = Math.min(Math.max(params.timeout ?? 600, 1), 7200);
-      const { id, done } = runBackgroundCommand(params.command, {
+      const id = `bg-${randomUUID().slice(0, 8)}`;
+      const handle = runBackgroundCommand(params.command, {
         cwd: ctx.cwd,
         timeoutMs: timeoutSeconds * 1000,
+        id,
+        onOutput: (chunk) => store.appendOutput(id, chunk),
       });
-      void done.then((result) => {
+      store.start(
+        {
+          id,
+          command: params.command,
+          description: params.description,
+          cwd: ctx.cwd,
+          startedAt: Date.now(),
+        },
+        () => handle.stop(),
+      );
+      void handle.done.then((result) => {
+        store.finish(id, { status: result.status, exitCode: result.exitCode });
         if (typeof pi.sendMessage !== "function") return;
         pi.sendMessage(
           { customType: "pi-code.bash-background", content: formatNotification(result), display: true },
@@ -173,31 +221,37 @@ export function installBackgroundBash(pi: ExtensionAPI): void {
     },
   });
 
-  if (typeof pi.registerMessageRenderer !== "function") return;
-  pi.registerMessageRenderer("pi-code.bash-background", (message, options, theme) => {
-    const content = typeof message.content === "string"
-      ? message.content
-      : message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
-    const data = parseNotification(content);
-    const failed = data.status !== "completed" || (data.exitCode !== "" && data.exitCode !== "0");
-    const bgFn = failed
-      ? (text: string) => theme.bg("toolErrorBg", text)
-      : (text: string) => theme.bg("toolSuccessBg", text);
-    const icon = failed ? theme.fg("error", "✗") : theme.fg("success", "✓");
-    const statusLabel = data.status || "completed";
-    const exitTag = data.exitCode ? ` · exit ${data.exitCode}` : "";
-    const header = `${icon} ${theme.fg("toolTitle", theme.bold("background"))} ${theme.fg("dim", `— ${statusLabel}${exitTag}`)}`;
-    const commandLine = data.command ? theme.fg("dim", `$ ${data.command.split("\n")[0]}`) : "";
+  if (typeof pi.registerMessageRenderer === "function") {
+    pi.registerMessageRenderer("pi-code.bash-background", (message, options, theme) => {
+      const content = typeof message.content === "string"
+        ? message.content
+        : message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
+      const data = parseNotification(content);
+      const stopped = data.status === "stopped";
+      const failed = !stopped && (data.status !== "completed" || (data.exitCode !== "" && data.exitCode !== "0"));
+      const bgFn = stopped
+        ? (text: string) => theme.bg("toolPendingBg", text)
+        : failed
+          ? (text: string) => theme.bg("toolErrorBg", text)
+          : (text: string) => theme.bg("toolSuccessBg", text);
+      const icon = stopped ? theme.fg("warning", "■") : failed ? theme.fg("error", "✗") : theme.fg("success", "✓");
+      const statusLabel = data.status || "completed";
+      const exitTag = data.exitCode ? ` · exit ${data.exitCode}` : "";
+      const header = `${icon} ${theme.fg("toolTitle", theme.bold("background"))} ${theme.fg("dim", `— ${statusLabel}${exitTag}`)}`;
+      const commandLine = data.command ? theme.fg("dim", `$ ${data.command.split("\n")[0]}`) : "";
 
-    return createCollapsibleMessage({
-      theme,
-      bg: bgFn,
-      header,
-      collapsedExtra: commandLine ? [commandLine] : [],
-      body: data.output || "(no output)",
-      expanded: options.expanded,
-      outputPad: options.outputPad,
-      keyHint: options.keyHint,
+      return createCollapsibleMessage({
+        theme,
+        bg: bgFn,
+        header,
+        collapsedExtra: commandLine ? [commandLine] : [],
+        body: data.output || "(no output)",
+        expanded: options.expanded,
+        outputPad: options.outputPad,
+        keyHint: options.keyHint,
+      });
     });
-  });
+  }
+
+  return store;
 }
