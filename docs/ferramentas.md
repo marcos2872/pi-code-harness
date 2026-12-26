@@ -16,7 +16,7 @@ Tools nativas do Pi usadas pelo harness: `read`, `edit`, `write`, `bash`, `grep`
 | `exit_plan_mode` | deferred | `plan` (string obrigatória) | Apresenta o plano para aprovação; com UI pede confirmação; sem UI exige `--pi-code-plan-auto-approve`, senão nega. |
 | `bash_background` | codemode | `command`, `timeout?` (segundos, default 600, 1..7200), `description?` | Executa em background, retorna `{ id, command }` e entrega `<task-notification>` ao terminar. |
 | `skill` | direta | `skill` (nome exato), `args?` | Devolve o `SKILL.md` da skill + diretório-base + argumentos. |
-| `subagent` | direta | `agent`, `task`, `name?`, `model?`, `cwd?` | Dispara subagente headless em background; resultado chega como mensagem steer. |
+| `subagent` | direta | `agent`, `task`, `name?`, `model?`, `cwd?` | Dispara subagente em background (Pi interativo nativo em pane tmux no TUI com tmux; fallback headless); resultado chega como mensagem steer. |
 | `subagent_message` | direta | `name`, `message` | Envia mensagem: steer se estiver rodando, retoma sessão se já terminou. |
 | `subagents_list` | direta | — | Lista perfis disponíveis (pacote, global e projeto). |
 | `ask_question` | direta (somente filho) | `question` | Pergunta ao orquestrador e mantém a sessão do filho aberta aguardando resposta. |
@@ -98,6 +98,7 @@ Aplica em `bash`, `powershell` e `bash_background` durante `tool_call`. Com UI, 
 |---|---|---|
 | `/tasks` | `/tasks` | Mostra a lista de tasks da sessão (notificação). |
 | `/bg` | `/bg` | Abre o painel de logs dos shells em segundo plano (rodando e histórico recente); `k` para o shell selecionado, `Esc` volta ao chat. |
+| `/agents` | `/agents` | Abre o painel dos subagentes em execução: transcript da sessão em progresso, `Enter`/`a` abre o chat nativo (popup tmux ou janela do terminal), `m` mensagem, `k` parar, `Esc` volta ao chat. |
 | `/plan` | `/plan [on\|off]` | Alterna (ou liga/desliga) o plan mode read-only. Sem argumento alterna. |
 | `/subagent` | `/subagent <agent> [task]` | Envia uma mensagem ao modelo pedindo spawn via `subagent`; sem `task` usa instrução de espera. |
 | `/subagents` | `/subagents` | Abre o seletor interativo de modelo por agente (escopo projeto/global); em headless avisa que requer modo interativo. |
@@ -130,6 +131,7 @@ Aplica em `bash`, `powershell` e `bash_background` durante `tool_call`. Com UI, 
 |---|---|---|
 | `Ctrl+Alt+O` | Sessão filha de subagente (`subagent-done.ts`) | Alterna expandir/colapsar o widget de identidade/ferramentas do subagente. |
 | `Ctrl+Alt+B` | Sessão principal (`background-shells-ui.ts`) | Abre o painel de logs dos shells em segundo plano. |
+| `Ctrl+Alt+S` | Sessão principal (`pi/subagents/index.ts`) | Abre o painel dos subagentes em execução. |
 
 Atalhos nativos do Pi úteis no dia a dia (não registrados pelo pacote; configuráveis nas keybindings do Pi):
 

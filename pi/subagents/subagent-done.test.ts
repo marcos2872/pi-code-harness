@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import subagentDone, {
   findLatestAssistantError,
+  isAbortedAgentEnd,
   parseDeniedTools,
   runningChildrenCount,
   shouldAutoExitOnAgentEnd,
@@ -16,6 +17,7 @@ const ENV_KEYS = [
   "PI_SUBAGENT_AGENT",
   "PI_DENY_TOOLS",
   "PI_SUBAGENT_AUTO_EXIT",
+  "PI_SUBAGENT_NATIVE",
   "PI_SUBAGENT_ID",
   "PI_SUBAGENT_ACTIVITY_FILE",
   "PI_SUBAGENT_SESSION",
@@ -137,6 +139,15 @@ test("funções puras: takeover, children, auto-exit, erro e denied tools", () =
     shouldAutoExitOnAgentEnd(true, [{ role: "assistant", stopReason: "aborted" }]),
     false,
   );
+  assert.equal(
+    shouldAutoExitOnAgentEnd(true, [{ role: "assistant", stopReason: "aborted" }], { exitOnAbort: true }),
+    true,
+  );
+  assert.equal(isAbortedAgentEnd(undefined), false);
+  assert.equal(isAbortedAgentEnd([]), false);
+  assert.equal(isAbortedAgentEnd([{ role: "assistant", stopReason: "aborted" }]), true);
+  assert.equal(isAbortedAgentEnd([{ role: "assistant", stopReason: "aborted" }, { role: "user" }]), true);
+  assert.equal(isAbortedAgentEnd([{ role: "assistant", stopReason: "stop" }]), false);
   assert.equal(
     shouldAutoExitOnAgentEnd(true, [
       { role: "assistant", stopReason: "stop" },
@@ -330,6 +341,34 @@ test("plugin registra handlers, widget, shortcut, tool e cobre ciclo de vida", a
     else g[symbol] = prevSymbol;
     restoreEnv(saved);
     t.mock.timers.reset();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("filho nativo com auto-exit encerra no abort e grava sidecar aborted", () => {
+  const saved = snapshotEnv();
+  const dir = tempDir();
+  const sessionFile = join(dir, "native-abort.jsonl");
+  try {
+    for (const key of ENV_KEYS) delete process.env[key];
+    process.env.PI_SUBAGENT_AUTO_EXIT = "1";
+    process.env.PI_SUBAGENT_NATIVE = "1";
+    process.env.PI_SUBAGENT_ID = "child-native";
+    process.env.PI_SUBAGENT_ACTIVITY_FILE = join(dir, "activity.json");
+    process.env.PI_SUBAGENT_SESSION = sessionFile;
+
+    const pi = createFakePi();
+    subagentDone(pi as any);
+    const ctx = createFakeCtx();
+    pi.emit("session_start", {}, ctx);
+    pi.emit("agent_start", {});
+    pi.emit("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] }, ctx);
+    assert.equal(ctx.shutdowns, 1);
+    assert.deepEqual(JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8")), { type: "aborted" });
+
+    pi.emit("session_shutdown", { reason: "quit" });
+  } finally {
+    restoreEnv(saved);
     rmSync(dir, { recursive: true, force: true });
   }
 });

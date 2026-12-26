@@ -73,15 +73,17 @@ pi -e "$PWD"
 - **Como usar:** templates do pacote: `/review [foco]` e `/verify [escopo]`; também há `prompts/plan.md`, mas o comando `/plan` é a extensão de plan mode (o comando tem precedência). Adicione seus templates em `.pi/prompts/*.md` usando frontmatter `description`/`argument-hint` e substituições como `$1`, `$@` e `${1:-padrão}`.
 
 ### Subagentes
-- **O que é:** sistema de subagentes em processos `pi --print` isolados, com perfis prontos e comunicação por mensagens.
+- **O que é:** sistema de subagentes em processos isolados, com perfis prontos e comunicação por mensagens.
 - **Para que serve:** delegar buscas, planos ou implementações a contextos separados e continuar trabalhando em paralelo.
 - **Como usar:**
   - Perfis empacotados: `Explore` (busca read-only), `Plan` (arquitetura read-only), `general-purpose` (codificação completa; pode delegar para `Explore`/`Plan`) e `fork` (herda o contexto da conversa; não delega).
   - `subagent({ agent, task, name?, model?, cwd? })` dispara em background e retorna imediatamente; o resultado chega como mensagem steer. Não faça polling.
+  - Com tmux disponível e sessão Pi em modo TUI, cada filho roda como **Pi interativo nativo** num pane tmux (`pi --session <arquivo>`, sem `--print`), então tem chat próprio (streaming, tools, picker). Sem tmux/fora do TUI (ou `PI_SUBAGENTS_NATIVE=0`) cai no backend headless `pi --print`.
   - `subagent_message({ name, message })` faz steer no filho rodando ou retoma a sessão concluída; `subagents_list({})` lista perfis disponíveis.
   - `/subagent <agent> [task]` pede ao modelo um spawn; `/subagents` abre o seletor interativo de modelo por perfil e salva em `.pi/subagents.json` (projeto) ou `<agent-dir>/subagents.json` (global). Precedência: parâmetro `model` > local > global > frontmatter > padrão.
   - O filho pode usar `ask_question({ question })` para perguntar ao orquestrador e esperar resposta; o orquestrador responde com `subagent_message`.
   - Perfis de projeto ficam em `.pi/agents/*.md` (sobrescrevem globais e empacotados pelo nome). No filho, `Ctrl+Alt+O` alterna o widget de identidade/ferramentas.
+  - Enquanto há subagentes rodando, o widget acima do editor mostra cada um com status: clique numa linha **nativa** (modo fullscreen) abre direto o chat Pi no pane; linha headless/borda abre o painel de logs. `/agents`/`Ctrl+Alt+S` abrem o painel (lista, transcript, `↑`/`↓`, `PgUp`/`PgDn`, `Enter`/`a` para abrir o chat nativo, `m` mensagem, `k` parar e `Esc` voltar).
 
 ### Background bash
 - **O que é:** execução de comandos de shell em background.
@@ -143,6 +145,7 @@ pi -e "$PWD"
 | Atalho | Escopo | Ação |
 |---|---|---|
 | `Ctrl+Alt+O` | Filho de subagente | Alterna expandir/colapsar o widget de identidade/ferramentas. |
+| `Ctrl+Alt+S` | Sessão principal | Abre o painel dos subagentes em execução (logs, parar, mensagem). |
 | `Ctrl+Alt+B` | Sessão principal | Abre/fecha o painel de logs dos shells em segundo plano. |
 | `Ctrl+O` | Pi (nativo) | Expandir/colapsar saída de tools. |
 | `Ctrl+L` | Pi (nativo) | Abrir seletor de modelos. |
@@ -163,6 +166,8 @@ pi -e "$PWD"
 | `.pi/action-guard.json` | Opt-out de confirmações do `action-guard` no projeto. |
 | `config.json` na raiz do pacote | Opcional: `{"status":{"enabled":false}}` desliga o widget de status de subagentes. |
 | `PI_BROWSER_*` | Porta, ID da extensão, hello/segredo e debug do relay do browser. |
+| `PI_SUBAGENTS_NATIVE` | `1` força / `0` desliga o pane tmux nativo; padrão liga com TUI + tmux. |
+| `PI_SUBAGENTS_TMUX_BIN` / `PI_SUBAGENTS_TMUX_SOCKET` / `PI_SUBAGENTS_TERMINAL` | Binário/socket tmux e terminal para abrir o chat nativo. |
 | `PI_CODING_AGENT_DIR` | Agent dir do Pi e do subagentes. |
 
 Schemas, precedências e todas as variáveis em [Configuração](docs/configuracao.md). Desenvolvimento, testes e benchmark em [Desenvolvimento](docs/desenvolvimento.md).

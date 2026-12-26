@@ -48,13 +48,24 @@ export function runningChildrenCount(): number {
   }
 }
 
+export function isAbortedAgentEnd(messages: any[] | undefined): boolean {
+  if (!messages) return false;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg?.role === "assistant") return msg.stopReason === "aborted";
+  }
+  return false;
+}
+
 export function shouldAutoExitOnAgentEnd(
   _userTookOver: boolean,
   messages: any[] | undefined,
+  options?: { exitOnAbort?: boolean },
 ): boolean {
   // Manual input should not strand an auto-exit subagent. If the latest agent
   // turn completed normally, close the session. Escape/abort still leaves it
-  // open for inspection or another prompt.
+  // open for inspection or another prompt — exceto no pane nativo
+  // (exitOnAbort), onde abortar encerra o filho e avisa o pai.
   //
   // stopReason: "error" (e.g. exhausted retries on a provider overload) also
   // returns true — we want to shut down so the parent is woken up — but we
@@ -64,7 +75,7 @@ export function shouldAutoExitOnAgentEnd(
     for (let i = messages.length - 1; i >= 0; i--) {
       const msg = messages[i];
       if (msg?.role === "assistant") {
-        return msg.stopReason !== "aborted";
+        return msg.stopReason !== "aborted" || options?.exitOnAbort === true;
       }
     }
   }
@@ -120,6 +131,7 @@ export default function (pi: ExtensionAPI) {
   const subagentAgent = process.env.PI_SUBAGENT_AGENT ?? "";
   const deniedToolsValue = process.env.PI_DENY_TOOLS;
   const autoExit = process.env.PI_SUBAGENT_AUTO_EXIT === "1";
+  const native = process.env.PI_SUBAGENT_NATIVE === "1";
   const recorder = createSubagentActivityRecorder({
     runningChildId: process.env.PI_SUBAGENT_ID,
     activityFile: process.env.PI_SUBAGENT_ACTIVITY_FILE,
@@ -237,16 +249,21 @@ export default function (pi: ExtensionAPI) {
       !awaitingAnswer &&
       !hasPendingChildren &&
       autoExit &&
-      shouldAutoExitOnAgentEnd(userTookOver, messages);
+      shouldAutoExitOnAgentEnd(userTookOver, messages, { exitOnAbort: native });
 
     if (shouldExit) {
+      const sessionFile = process.env.PI_SUBAGENT_SESSION;
+      if (native && isAbortedAgentEnd(messages) && sessionFile) {
+        try {
+          writeFileSync(`${sessionFile}.exit`, JSON.stringify({ type: "aborted" }));
+        } catch {}
+      }
       // Surface stopReason: "error" turns (auto-retry exhausted, provider
       // overload, etc.) to the parent via the .exit sidecar so the watcher
       // can report a clear failure with the underlying error message.
       // Without this the parent would only see exit code 0 and a stale
       // assistant message, mistaking the crash for a successful completion.
       const errorInfo = findLatestAssistantError(messages);
-      const sessionFile = process.env.PI_SUBAGENT_SESSION;
       if (errorInfo && sessionFile) {
         try {
           writeFileSync(
