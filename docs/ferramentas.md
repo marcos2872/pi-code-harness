@@ -97,6 +97,7 @@ Aplica em `bash`, `powershell` e `bash_background` durante `tool_call`. Com UI, 
 | Comando | Sintaxe | Efeito |
 |---|---|---|
 | `/tasks` | `/tasks` | Mostra a lista de tasks da sessão (notificação). |
+| `/bg` | `/bg` | Abre o painel de logs dos shells em segundo plano (rodando e histórico recente); `k` para o shell selecionado, `Esc` volta ao chat. |
 | `/plan` | `/plan [on\|off]` | Alterna (ou liga/desliga) o plan mode read-only. Sem argumento alterna. |
 | `/subagent` | `/subagent <agent> [task]` | Envia uma mensagem ao modelo pedindo spawn via `subagent`; sem `task` usa instrução de espera. |
 | `/subagents` | `/subagents` | Abre o seletor interativo de modelo por agente (escopo projeto/global); em headless avisa que requer modo interativo. |
@@ -128,6 +129,7 @@ Aplica em `bash`, `powershell` e `bash_background` durante `tool_call`. Com UI, 
 | Atalho | Escopo | Ação |
 |---|---|---|
 | `Ctrl+Alt+O` | Sessão filha de subagente (`subagent-done.ts`) | Alterna expandir/colapsar o widget de identidade/ferramentas do subagente. |
+| `Ctrl+Alt+B` | Sessão principal (`background-shells-ui.ts`) | Abre o painel de logs dos shells em segundo plano. |
 
 Atalhos nativos do Pi úteis no dia a dia (não registrados pelo pacote; configuráveis nas keybindings do Pi):
 

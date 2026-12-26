@@ -9,12 +9,14 @@ export const SPACE = " ";
 export const fakeTheme = {
   fg: (_color: string, text: string) => (text === undefined ? "" : String(text)),
   bold: (text: string) => (text === undefined ? "" : String(text)),
+  bg: (_color: string, text: string) => (text === undefined ? "" : String(text)),
 };
 
 export function createFakePi(initialTools: string[] = ["read", "bash", "edit", "write", "grep"]) {
   const handlers: Record<string, Function[]> = {};
   const tools = new Map<string, any>();
   const commands = new Map<string, any>();
+  const shortcuts = new Map<string, any>();
   const flags: Record<string, any> = {};
   const entries: any[] = [];
   const messages: any[] = [];
@@ -30,6 +32,9 @@ export function createFakePi(initialTools: string[] = ["read", "bash", "edit", "
     },
     registerCommand: (name: string, def: any) => {
       commands.set(name, def);
+    },
+    registerShortcut: (shortcut: string, def: any) => {
+      shortcuts.set(shortcut, def);
     },
     registerFlag: (name: string, def: any) => {
       flags[name] = def;
@@ -53,6 +58,7 @@ export function createFakePi(initialTools: string[] = ["read", "bash", "edit", "
     handlers,
     tools,
     commands,
+    shortcuts,
     flags,
     entries,
     messages,
@@ -67,17 +73,20 @@ export function createCustomUiHarness(options: { hasUI?: boolean; cwd?: string }
   const customCalls: any[] = [];
   const editorTitles: string[] = [];
   const statuses: Array<[string, string | undefined]> = [];
-  const widgets: Array<[string, string[] | undefined]> = [];
+  const widgets: Array<[string, any, any?]> = [];
   const notices: Array<[string, string | undefined]> = [];
   let editorResult: any = undefined;
   let editorHandler: ((title: string) => any) | undefined;
   const waiters: Array<() => void> = [];
 
   const ui: any = {
-    custom(factory: any) {
+    custom(factory: any, options?: any) {
       return new Promise((resolve) => {
         const tui = { requestRender: () => {}, terminal: { rows: 24, columns: 80 } };
-        const call: any = { tui, doneCalled: false };
+        const call: any = { tui, options, doneCalled: false, renders: 0 };
+        tui.requestRender = () => {
+          call.renders += 1;
+        };
         const done = (result: any) => {
           call.doneCalled = true;
           resolve(result);
@@ -100,8 +109,8 @@ export function createCustomUiHarness(options: { hasUI?: boolean; cwd?: string }
     setStatus: (key: string, text: string | undefined) => {
       statuses.push([key, text]);
     },
-    setWidget: (key: string, lines: string[] | undefined) => {
-      widgets.push([key, lines]);
+    setWidget: (key: string, content: any, options?: any) => {
+      widgets.push([key, content, options]);
     },
   };
 

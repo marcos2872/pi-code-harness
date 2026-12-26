@@ -87,6 +87,7 @@ pi -e "$PWD"
 - **O que é:** execução de comandos de shell em background.
 - **Para que serve:** builds, testes, servidores e tarefas longas sem bloquear o turno.
 - **Como usar:** `bash_background({ command, timeout?, description? })` (timeout em segundos, default 600, máximo 7200). Retorna `{ id, command }` imediatamente e entrega uma notificação `<task-notification>` quando termina, com status, código de saída e saída truncada. Não use polling/sleep. Tem exposição `codemode`: carregue com `tool_search` para chamada direta ou use dentro de um script `codemode`.
+- Enquanto há shells rodando, um widget acima do editor mostra a contagem; clique nele (modo fullscreen) ou use `/bg`/`Ctrl+Alt+B` para abrir o painel de logs. No painel, `↑`/`↓` trocam de shell, `PgUp`/`PgDn` (e `Home`/`End`) rolam os logs, `k` para o shell selecionado (SIGTERM; SIGKILL após 2s se necessário) e `Esc` volta ao chat.
 
 ### Deferred tools, `tool_search` e Code Mode
 - **O que é:** ferramentas secundárias não ficam declaradas no prompt por padrão; `tool_search` carrega o schema sob demanda e o `codemode` do Pi executa scripts JavaScript em sandbox que chamam ferramentas via `tools.<nome>(args)`.
@@ -142,6 +143,7 @@ pi -e "$PWD"
 | Atalho | Escopo | Ação |
 |---|---|---|
 | `Ctrl+Alt+O` | Filho de subagente | Alterna expandir/colapsar o widget de identidade/ferramentas. |
+| `Ctrl+Alt+B` | Sessão principal | Abre/fecha o painel de logs dos shells em segundo plano. |
 | `Ctrl+O` | Pi (nativo) | Expandir/colapsar saída de tools. |
 | `Ctrl+L` | Pi (nativo) | Abrir seletor de modelos. |
 | `Ctrl+P` / `Shift+Ctrl+P` | Pi (nativo) | Próximo/anterior modelo. |

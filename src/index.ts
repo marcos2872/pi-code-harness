@@ -1,6 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { installActionGuard } from "./action-guard.ts";
 import { installBackgroundBash } from "./background-bash.ts";
+import { getBackgroundShellStore } from "./background-shells.ts";
+import { installBackgroundShellsUi } from "./background-shells-ui.ts";
 import { installCompaction } from "./compaction.ts";
 import { installDeferredTools } from "./deferred.ts";
 import { installFileState } from "./file-state.ts";
@@ -17,7 +19,8 @@ export default function piCodeHarness(pi: ExtensionAPI) {
   installTasks(pi);
   installPlanMode(pi);
   installSkills(pi);
-  installBackgroundBash(pi);
+  const backgroundShells = installBackgroundBash(pi, getBackgroundShellStore());
+  installBackgroundShellsUi(pi, backgroundShells);
   installDeferredTools(pi);
   installCompaction(pi);
 
