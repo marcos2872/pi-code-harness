@@ -107,6 +107,8 @@ test("tmux helpers: nome de sessão, config, binário e socket", () => {
     const content = readFileSync(config, "utf8");
     assert.match(content, /remain-on-exit on/);
     assert.match(content, /status off/);
+    assert.match(content, /extended-keys on/);
+    assert.match(content, /extended-keys-format csi-u/);
 
     const { bin } = setupFakeTmux(dir);
     assert.equal(tmuxBin(), bin);

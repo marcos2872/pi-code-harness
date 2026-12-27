@@ -11,6 +11,8 @@ const TMUX_CONFIG_BODY = [
   "set -g history-limit 10000",
   "set -g window-size latest",
   "set -g escape-time 10",
+  "set -g extended-keys on",
+  "set -g extended-keys-format csi-u",
   "",
 ].join("\n");
 
