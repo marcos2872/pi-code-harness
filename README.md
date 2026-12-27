@@ -125,6 +125,11 @@ pi -e "$PWD"
 - **Para que serve:** ver uso/limites sem sair da sessão.
 - **Como usar:** `/cota` consulta e mostra o resumo no rodapé e no painel; `/cota <filtro>` filtra (ex.: `go`, `copilot`); `/cota fechar` fecha o painel. Em headless, imprime as linhas no terminal. Com UI, atualiza a cada 10 minutos; em headless não consulta a rede no startup.
 
+### Transcrição de voz (`/transcribe`)
+- **O que é:** ditado por voz para o campo de input do chat, em português, usando `fish-audio/transcribe-2-pro:free` do OpenRouter.
+- **Para que serve:** falar em vez de digitar prompts; o texto aparece no editor para revisão antes de enviar.
+- **Como usar:** rode `/transcribe` e informe a chave do OpenRouter (salva em `<agent-dir>/transcribe.json` com `0600`; `OPENROUTER_API_KEY` também vale). Rodar `/transcribe` de novo reabre o modal: chave nova substitui a atual e cancelar/vazio mantém a anterior; `/transcribe status` mostra o status e `/transcribe limpar` remove. Use `F2` dentro do arapua (o terminal do arapua descarta `Alt+letra` e `Ctrl+Alt+letra`), ou `Alt+M` / `Ctrl+Alt+M` em terminais normais, ou clique em `mic`, fixo à direita da linha de status do rodapé, para iniciar/parar. Requer `gst-launch-1.0` com `pulsesrc` (PipeWire/PulseAudio).
+
 ### Compactação de sessão
 - **O que é:** resumo customizado em 9 seções para compactação de conversa.
 - **Para que serve:** preservar intenção, conceitos, arquivos, erros, correções, mensagens do usuário, pendências, trabalho atual e próximo passo, mantendo constraints de segurança verbatim.
@@ -147,6 +152,7 @@ pi -e "$PWD"
 | `Ctrl+Alt+O` | Filho de subagente | Alterna expandir/colapsar o widget de identidade/ferramentas. |
 | `Ctrl+Alt+S` | Sessão principal | Abre o painel dos subagentes em execução (logs, parar, mensagem). |
 | `Ctrl+Alt+B` | Sessão principal | Abre/fecha o painel de logs dos shells em segundo plano. |
+| `F2` / `Alt+M` / `Ctrl+Alt+M` | Sessão principal | Inicia/para a transcrição de voz no campo de input (`F2` funciona dentro do arapua; `Alt+M`/`Ctrl+Alt+M` em terminais normais; também clicando em `mic` no rodapé). |
 | `Ctrl+O` | Pi (nativo) | Expandir/colapsar saída de tools. |
 | `Ctrl+L` | Pi (nativo) | Abrir seletor de modelos. |
 | `Ctrl+P` / `Shift+Ctrl+P` | Pi (nativo) | Próximo/anterior modelo. |

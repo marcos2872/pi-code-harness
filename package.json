@@ -31,6 +31,7 @@
       "./src/index.ts",
       "./pi/extensions/ask-user-question.ts",
       "./pi/extensions/quota.ts",
+      "./pi/extensions/transcribe.ts",
       "./pi/extensions/browser-relay.ts",
       "./pi/extensions/web-fetch.ts",
       "./pi/subagents/index.ts"

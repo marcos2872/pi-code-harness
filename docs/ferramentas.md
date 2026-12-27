@@ -103,6 +103,7 @@ Aplica em `bash`, `powershell` e `bash_background` durante `tool_call`. Com UI, 
 | `/subagent` | `/subagent <agent> [task]` | Envia uma mensagem ao modelo pedindo spawn via `subagent`; sem `task` usa instrução de espera. |
 | `/subagents` | `/subagents` | Abre o seletor interativo de modelo por agente (escopo projeto/global); em headless avisa que requer modo interativo. |
 | `/cota` | `/cota [filtro \| fechar \| close]` | Consulta e mostra cotas do GitHub Copilot/OpenCode Go; filtro casa id/título (ex.: `go`, `copilot`); `fechar`/`close` fecha o painel. Em headless imprime no stdout (ou stderr em `--mode json`). |
+| `/transcribe` | `/transcribe [status \| chave \| limpar]` | Configura a chave do OpenRouter para transcrição de voz (`fish-audio/transcribe-2-pro:free`, pt). Sem argumento ou com `chave`, sempre abre o modal; chave nova substitui a anterior e cancelar/vazio mantém a atual; `status` mostra sem modal; `limpar` remove. Em headless imprime o status. |
 | `/guard` | `/guard [on \| off]` | Alterna (ou fixa) o bloqueio rígido do guard na sessão. |
 
 ### Templates de prompt (`prompts/` e `.pi/prompts/`)
@@ -132,6 +133,7 @@ Aplica em `bash`, `powershell` e `bash_background` durante `tool_call`. Com UI, 
 | `Ctrl+Alt+O` | Sessão filha de subagente (`subagent-done.ts`) | Alterna expandir/colapsar o widget de identidade/ferramentas do subagente. |
 | `Ctrl+Alt+B` | Sessão principal (`background-shells-ui.ts`) | Abre o painel de logs dos shells em segundo plano. |
 | `Ctrl+Alt+S` | Sessão principal (`pi/subagents/index.ts`) | Abre o painel dos subagentes em execução. |
+| `F2` / `Alt+M` / `Ctrl+Alt+M` | Sessão principal (`pi/extensions/transcribe.ts`) | Inicia/para a gravação de voz; o texto transcrito entra no campo de input. Use `F2` dentro do arapua (o terminal dele descarta Alt+letra e Ctrl+Alt+letra); `Alt+M`/`Ctrl+Alt+M` funcionam em terminais normais. Também alternável clicando em `mic`, fixo à direita da linha de status do rodapé. |
 
 Atalhos nativos do Pi úteis no dia a dia (não registrados pelo pacote; configuráveis nas keybindings do Pi):
 
