@@ -128,7 +128,7 @@ pi -e "$PWD"
 ### Transcrição de voz (`/transcribe`)
 - **O que é:** ditado por voz para o campo de input do chat, em português, usando `fish-audio/transcribe-2-pro:free` do OpenRouter.
 - **Para que serve:** falar em vez de digitar prompts; o texto aparece no editor para revisão antes de enviar.
-- **Como usar:** rode `/transcribe` e informe a chave do OpenRouter (salva em `<agent-dir>/transcribe.json` com `0600`; `OPENROUTER_API_KEY` também vale). Rodar `/transcribe` de novo reabre o modal: chave nova substitui a atual e cancelar/vazio mantém a anterior; `/transcribe status` mostra o status e `/transcribe limpar` remove. Use `F2` dentro do arapua (o terminal do arapua descarta `Alt+letra` e `Ctrl+Alt+letra`), ou `Alt+M` / `Ctrl+Alt+M` em terminais normais, ou clique em `mic`, fixo à direita da linha de status do rodapé, para iniciar/parar. Requer `gst-launch-1.0` com `pulsesrc` (PipeWire/PulseAudio).
+- **Como usar:** rode `/transcribe` e informe a chave do OpenRouter (salva em `<agent-dir>/transcribe.json` com `0600`; `OPENROUTER_API_KEY` também vale). Rodar `/transcribe` de novo reabre o modal: chave nova substitui a atual e cancelar/vazio mantém a anterior; `/transcribe status` mostra o status e `/transcribe limpar` remove. Use `F2` dentro do arapua (o terminal do arapua descarta `Alt+letra` e `Ctrl+Alt+letra`) ou `Alt+M` / `Ctrl+Alt+M` em terminais normais para iniciar/parar. O estado aparece como `mic` na linha de status nativa do rodapé (`● mic` gravando, `... mic` transcrevendo), sem substituir o rodapé do Pi. Requer `gst-launch-1.0` com `pulsesrc` (PipeWire/PulseAudio).
 
 ### Compactação de sessão
 - **O que é:** resumo customizado em 9 seções para compactação de conversa.
@@ -152,7 +152,7 @@ pi -e "$PWD"
 | `Ctrl+Alt+O` | Filho de subagente | Alterna expandir/colapsar o widget de identidade/ferramentas. |
 | `Ctrl+Alt+S` | Sessão principal | Abre o painel dos subagentes em execução (logs, parar, mensagem). |
 | `Ctrl+Alt+B` | Sessão principal | Abre/fecha o painel de logs dos shells em segundo plano. |
-| `F2` / `Alt+M` / `Ctrl+Alt+M` | Sessão principal | Inicia/para a transcrição de voz no campo de input (`F2` funciona dentro do arapua; `Alt+M`/`Ctrl+Alt+M` em terminais normais; também clicando em `mic` no rodapé). |
+| `F2` / `Alt+M` / `Ctrl+Alt+M` | Sessão principal | Inicia/para a transcrição de voz no campo de input (`F2` funciona dentro do arapua; `Alt+M`/`Ctrl+Alt+M` em terminais normais; status `mic` na linha nativa do rodapé). |
 | `Ctrl+O` | Pi (nativo) | Expandir/colapsar saída de tools. |
 | `Ctrl+L` | Pi (nativo) | Abrir seletor de modelos. |
 | `Ctrl+P` / `Shift+Ctrl+P` | Pi (nativo) | Próximo/anterior modelo. |

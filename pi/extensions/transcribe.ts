@@ -1,25 +1,23 @@
 /**
  * Transcrição de voz para o editor via OpenRouter (Fish Audio Transcribe 2 Pro free).
  *
- * Atalho `f2` (no arapua), `alt+m`/`ctrl+alt+m` (terminais normais) ou clique no
- * microfone fixo à direita da linha
- * de status do rodapé alterna gravação. Ao parar, o WAV é enviado para
+ * Atalho `f2` (no arapua), `alt+m`/`ctrl+alt+m` (terminais normais). O estado do
+ * microfone aparece como status `mic` na linha nativa de status do rodapé, sem
+ * substituir o rodapé do Pi. Ao parar, o WAV é enviado para
  * `/api/v1/audio/transcriptions` em português, as tags/cues do Fish Audio são
  * limpas e o texto é inserido no campo de input. `/transcribe` pede e salva a
  * chave do OpenRouter em `<agent-dir>/transcribe.json`.
  */
 
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
-  FooterComponent,
   getAgentDir,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent"
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import {
   TRANSCRIBE_FALLBACK_SHORTCUT,
   TRANSCRIBE_FKEY_SHORTCUT,
@@ -43,25 +41,85 @@ export interface TranscribeDeps {
   transcribe?: typeof transcribeAudio
 }
 
-interface FooterTheme {
-  fg(color: string, text: string): string
-}
-
 type State = "idle" | "recording" | "transcribing"
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+export interface WpctlSource {
+  id: number
+  isDefault: boolean
+}
+
+export function parseWpctlSources(status: string): WpctlSource[] {
+  const lines = status.split("\n")
+  const start = lines.findIndex((line) => /Sources:\s*$/.test(line))
+  if (start < 0) return []
+  const sources: WpctlSource[] = []
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i]!
+    if (!line.includes("│")) break
+    const match = line.match(/^\s*[│|]?\s*(\*)?\s*(\d+)\.\s/)
+    if (match) sources.push({ id: Number(match[2]), isDefault: Boolean(match[1]) })
+  }
+  return sources
+}
+
+function runWpctl(cmd: string, args: string[]): string | undefined {
+  try {
+    return execFileSync(cmd, args, {
+      encoding: "utf8",
+      timeout: 1500,
+      stdio: ["ignore", "pipe", "ignore"],
+      env: { ...process.env, LC_ALL: "C" },
+    })
+  } catch {
+    return undefined
+  }
+}
+
+function inspectSource(
+  run: (cmd: string, args: string[]) => string | undefined,
+  id: number,
+): { name?: string; bluetooth: boolean } | undefined {
+  const text = run("wpctl", ["inspect", String(id)])
+  if (!text) return undefined
+  const name = text.match(/node\.name\s*=\s*"([^"]+)"/)?.[1]
+  const bluetooth = /device\.bus\s*=\s*"bluetooth"/.test(text) || /bluez/i.test(text)
+  return { name, bluetooth }
+}
+
+/**
+ * Evita a fonte Bluetooth: abrir o perfil HFP derruba o btusb (lockup de CPU)
+ * em algumas máquinas. Mantém a fonte padrão se ela já não for Bluetooth.
+ */
+export function pickCaptureDevice(
+  run: (cmd: string, args: string[]) => string | undefined = runWpctl,
+): string | undefined {
+  const status = run("wpctl", ["status"])
+  if (!status) return undefined
+  const sources = parseWpctlSources(status)
+  if (sources.length === 0) return undefined
+  const inspects = sources.map((source) => ({ source, info: inspectSource(run, source.id) }))
+  const padrao = inspects.find(({ source }) => source.isDefault)
+  if (padrao?.info && !padrao.info.bluetooth) return undefined
+  return inspects.find(({ info }) => info?.name && !info.bluetooth)?.info?.name
+}
+
 /** Grava WAV mono 16 kHz pelo PulseAudio/PipeWire já disponível no sistema. */
-export function startGstreamerRecorder(output: string): AudioRecorder {
+export function startGstreamerRecorder(
+  output: string,
+  device: string | undefined = pickCaptureDevice(),
+): AudioRecorder {
+  const capture = device ? ["pulsesrc", `device=${device}`] : ["pulsesrc"]
   const child = spawn(
     "gst-launch-1.0",
     [
       "-q",
       "-e",
-      "pulsesrc",
-      "!",
+      ...capture,
+      "!", 
       "audioconvert",
       "!",
       "audioresample",
@@ -123,14 +181,17 @@ export function installTranscribe(pi: ExtensionAPI, deps: TranscribeDeps = {}): 
   let tempDir: string | undefined
   let wavPath: string | undefined
   let configured = false
-  let footerRender: (() => void) | undefined
 
   function refreshConfigured(): void {
     configured = Boolean(resolveApiKey(getAgentDir()))
   }
 
-  function requestFooterRender(): void {
-    footerRender?.()
+  function updateMicStatus(): void {
+    const target = latestCtx
+    if (!target?.hasUI) return
+    const label =
+      state === "recording" ? "● mic" : state === "transcribing" ? "... mic" : "mic"
+    target.ui.setStatus("mic", label)
   }
 
   function cleanupTemp(): void {
@@ -150,97 +211,12 @@ export function installTranscribe(pi: ExtensionAPI, deps: TranscribeDeps = {}): 
       return "Transcrição não configurada. Rode /transcribe e informe a chave do OpenRouter."
     }
     const origem = salva ? "chave salva" : "OPENROUTER_API_KEY"
-    return `Transcrição pronta (OpenRouter · ${TRANSCRIBE_MODEL} · pt · ${origem}). Use F2 dentro do arapua (ou Alt+M / Ctrl+Alt+M fora dele), ou clique em mic no rodapé; /transcribe troca a chave e /transcribe limpar remove.`
-  }
-
-  function footerSession(ctx: ExtensionContext): any {
-    const manager: any = ctx.sessionManager
-    return {
-      sessionManager: {
-        getEntryCount: () =>
-          typeof manager.getEntryCount === "function"
-            ? manager.getEntryCount()
-            : manager.getEntries().length,
-        getEntries: () => manager.getEntries(),
-        getSessionId: () => manager.getSessionId(),
-        getLeafId: () => manager.getLeafId(),
-        getCwd: () => manager.getCwd(),
-        getSessionName: () => manager.getSessionName(),
-      },
-      getContextUsage: () =>
-        typeof ctx.getContextUsage === "function" ? ctx.getContextUsage() : undefined,
-      model: ctx.model,
-      routedModel: undefined,
-      state: { model: ctx.model, thinkingLevel: ctx.thinkingLevel },
-      modelRuntime: { isUsingSubscription: () => false },
-    }
-  }
-
-  function renderMic(theme: FooterTheme): string {
-    if (state === "recording") return ` ${theme.fg("error", "● mic")}`
-    if (state === "transcribing") return ` ${theme.fg("warning", "... mic")}`
-    return ` ${theme.fg("accent", "mic")}`
-  }
-
-  class TranscribeFooter {
-    private readonly base: FooterComponent
-    private readonly theme: FooterTheme
-    private micStart = 0
-    private micEnd = 0
-    private readonly statusLineY = 2
-
-    constructor(ctx: ExtensionContext, footerData: any, theme: FooterTheme) {
-      this.theme = theme
-      this.base = new FooterComponent(footerSession(ctx), footerData)
-    }
-
-    render(width: number): string[] {
-      const lines = [...this.base.render(width)]
-      while (lines.length < 3) lines.push("")
-      const statusLine = lines[2] ?? ""
-      const mic = renderMic(this.theme)
-      const micWidth = visibleWidth(mic)
-      const leftMax = Math.max(0, width - micWidth - 1)
-      const left = statusLine
-        ? truncateToWidth(statusLine, leftMax, this.theme.fg("dim", "..."))
-        : ""
-      const padding = " ".repeat(Math.max(0, width - visibleWidth(left) - micWidth))
-      lines[2] = truncateToWidth(`${left}${padding}${mic}`, width, "")
-      this.micStart = Math.max(0, width - micWidth)
-      this.micEnd = width
-      return lines
-    }
-
-    handleMouse(event: any): { handled: true } | undefined {
-      if (event?.type !== "click" || event?.button !== "left") return undefined
-      if (event?.y !== this.statusLineY) return undefined
-      if (event.x < this.micStart || event.x >= this.micEnd) return undefined
-      void toggle(latestCtx)
-      return { handled: true }
-    }
-
-    invalidate(): void {
-      this.base.invalidate()
-    }
-
-    dispose(): void {
-      this.base.dispose()
-    }
-  }
-
-  function installFooter(ctx: ExtensionContext): void {
-    if (!ctx.hasUI) return
-    const ui: any = ctx.ui
-    if (typeof ui?.setFooter !== "function") return
-    ui.setFooter((tui: any, theme: FooterTheme, footerData: any) => {
-      footerRender = () => tui.requestRender()
-      return new TranscribeFooter(ctx, footerData, theme)
-    })
+    return `Transcrição pronta (OpenRouter · ${TRANSCRIBE_MODEL} · pt · ${origem}). Use F2 dentro do arapua (ou Alt+M / Ctrl+Alt+M fora dele); /transcribe troca a chave e /transcribe limpar remove.`
   }
 
   async function finishRecording(ctx: ExtensionContext, recorder: AudioRecorder): Promise<void> {
     state = "transcribing"
-    requestFooterRender()
+    updateMicStatus()
     const dir = tempDir
     const path = wavPath
     try {
@@ -266,7 +242,7 @@ export function installTranscribe(pi: ExtensionAPI, deps: TranscribeDeps = {}): 
       if (dir === tempDir) cleanupTemp()
       activeRecorder = undefined
       state = "idle"
-      requestFooterRender()
+      updateMicStatus()
     }
   }
 
@@ -274,7 +250,7 @@ export function installTranscribe(pi: ExtensionAPI, deps: TranscribeDeps = {}): 
     refreshConfigured()
     if (!configured) {
       ctx.ui.notify("Chave do OpenRouter não configurada. Rode /transcribe.", "warning")
-      requestFooterRender()
+      updateMicStatus()
       return
     }
     const dir = mkdtempSync(join(tmpdir(), "pi-transcribe-"))
@@ -292,7 +268,7 @@ export function installTranscribe(pi: ExtensionAPI, deps: TranscribeDeps = {}): 
     wavPath = path
     activeRecorder = recorder
     state = "recording"
-    requestFooterRender()
+    updateMicStatus()
 
     recorder.done.then(
       () => {
@@ -305,7 +281,7 @@ export function installTranscribe(pi: ExtensionAPI, deps: TranscribeDeps = {}): 
         activeRecorder = undefined
         state = "idle"
         cleanupTemp()
-        requestFooterRender()
+        updateMicStatus()
         ctx.ui.notify(`Falha na gravação: ${errorMessage(error)}`, "error")
       },
     )
@@ -345,17 +321,17 @@ export function installTranscribe(pi: ExtensionAPI, deps: TranscribeDeps = {}): 
     refreshConfigured()
     ctx.ui.notify(
       tinhaChave
-        ? "Chave do OpenRouter substituída. Use Alt+M (F2 no arapua) ou clique em mic para ditar."
-        : "Chave do OpenRouter salva. Use Alt+M (F2 no arapua) ou clique em mic para ditar.",
+        ? "Chave do OpenRouter substituída. Use Alt+M (F2 no arapua) para ditar."
+        : "Chave do OpenRouter salva. Use Alt+M (F2 no arapua) para ditar.",
       "info",
     )
-    requestFooterRender()
+    updateMicStatus()
   }
 
   pi.on("session_start", (_event, ctx) => {
     latestCtx = ctx
     refreshConfigured()
-    installFooter(ctx)
+    updateMicStatus()
   })
 
   pi.on("session_shutdown", () => {
@@ -363,11 +339,8 @@ export function installTranscribe(pi: ExtensionAPI, deps: TranscribeDeps = {}): 
     activeRecorder = undefined
     state = "idle"
     cleanupTemp()
-    footerRender = undefined
     try {
-      if (latestCtx?.hasUI && typeof (latestCtx.ui as any)?.setFooter === "function") {
-        (latestCtx.ui as any).setFooter(undefined)
-      }
+      if (latestCtx?.hasUI) latestCtx.ui.setStatus("mic", undefined)
     } catch {}
     latestCtx = undefined
   })
@@ -384,7 +357,7 @@ export function installTranscribe(pi: ExtensionAPI, deps: TranscribeDeps = {}): 
         refreshConfigured()
         if (ctx.hasUI) {
           ctx.ui.notify("Chave do OpenRouter removida.", "info")
-          requestFooterRender()
+          updateMicStatus()
         } else {
           process.stdout.write("Chave do OpenRouter removida.\n")
         }
@@ -423,7 +396,7 @@ export function installTranscribe(pi: ExtensionAPI, deps: TranscribeDeps = {}): 
       if (ctx.hasUI) {
         ctx.ui.notify(status, "info")
         refreshConfigured()
-        requestFooterRender()
+        updateMicStatus()
       } else {
         process.stdout.write(`${status}\n`)
       }

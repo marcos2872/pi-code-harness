@@ -133,7 +133,7 @@ Aplica em `bash`, `powershell` e `bash_background` durante `tool_call`. Com UI, 
 | `Ctrl+Alt+O` | Sessão filha de subagente (`subagent-done.ts`) | Alterna expandir/colapsar o widget de identidade/ferramentas do subagente. |
 | `Ctrl+Alt+B` | Sessão principal (`background-shells-ui.ts`) | Abre o painel de logs dos shells em segundo plano. |
 | `Ctrl+Alt+S` | Sessão principal (`pi/subagents/index.ts`) | Abre o painel dos subagentes em execução. |
-| `F2` / `Alt+M` / `Ctrl+Alt+M` | Sessão principal (`pi/extensions/transcribe.ts`) | Inicia/para a gravação de voz; o texto transcrito entra no campo de input. Use `F2` dentro do arapua (o terminal dele descarta Alt+letra e Ctrl+Alt+letra); `Alt+M`/`Ctrl+Alt+M` funcionam em terminais normais. Também alternável clicando em `mic`, fixo à direita da linha de status do rodapé. |
+| `F2` / `Alt+M` / `Ctrl+Alt+M` | Sessão principal (`pi/extensions/transcribe.ts`) | Inicia/para a gravação de voz; o texto transcrito entra no campo de input. Use `F2` dentro do arapua (o terminal dele descarta Alt+letra e Ctrl+Alt+letra); `Alt+M`/`Ctrl+Alt+M` funcionam em terminais normais. Estado exibido como status `mic` na linha nativa do rodapé. |
 
 Atalhos nativos do Pi úteis no dia a dia (não registrados pelo pacote; configuráveis nas keybindings do Pi):
 

@@ -5,11 +5,12 @@ import { dirname, join } from "node:path"
 import test from "node:test"
 import transcribeExtension, {
   installTranscribe,
+  parseWpctlSources,
+  pickCaptureDevice,
   startGstreamerRecorder,
   type AudioRecorder,
 } from "../pi/extensions/transcribe.ts"
 import { initTheme } from "@earendil-works/pi-coding-agent"
-import { visibleWidth } from "@earendil-works/pi-tui"
 import { writeTranscribeConfig } from "../pi/lib/transcribe.ts"
 import { createCustomUiHarness, createFakePi } from "./helpers/extension-harness.ts"
 
@@ -88,14 +89,8 @@ function fakeRecorderFactory(options: { write?: boolean } = {}) {
   return { recorders, startRecorder }
 }
 
-function footerComponent(h: ReturnType<typeof createCustomUiHarness>): any {
-  const component = h.getFooter()
-  assert.ok(component, "footer deve estar registrado")
-  return component
-}
-
-function footerText(h: ReturnType<typeof createCustomUiHarness>, width = 120): string {
-  return footerComponent(h).render(width).join("\n")
+function micStatus(h: ReturnType<typeof createCustomUiHarness>): string | undefined {
+  return h.statuses.filter(([key]) => key === "mic").at(-1)?.[1]
 }
 
 test("transcribe /transcribe sempre pede a chave, mantém ao cancelar e substitui ao informar nova", async () => {
@@ -110,7 +105,7 @@ test("transcribe /transcribe sempre pede a chave, mantém ao cancelar e substitu
     const command = f.commands.get("transcribe")!
     const configPath = join(dir, "transcribe.json")
     await f.handlers.session_start[0]({}, h.ctx)
-    assert.match(footerText(h), /mic/)
+    assert.equal(micStatus(h), "mic")
 
     h.setInputResult(undefined)
     await command.handler("", h.ctx)
@@ -156,7 +151,7 @@ test("transcribe /transcribe sempre pede a chave, mantém ao cancelar e substitu
     await command.handler("limpar", h.ctx)
     assert.equal(existsSync(configPath), false)
     assert.match(h.notices.at(-1)![0], /removida/)
-    assert.match(footerText(h), /mic/)
+    assert.equal(micStatus(h), "mic")
 
     await command.handler("status", h.ctx)
     assert.equal(h.inputCalls.length, 5, "status não abre modal")
@@ -232,7 +227,7 @@ test("transcribe atalho grava, transcreve, insere no editor e limpa temporários
     await shortcut.handler(h.ctx)
     assert.equal(fake.recorders.length, 1)
     assert.equal(fake.recorders[0].wavPath.endsWith("audio.wav"), true)
-    assert.match(footerText(h), /● mic/)
+    assert.equal(micStatus(h), "● mic")
     assert.equal(existsSync(fake.recorders[0].wavPath), false)
 
     await shortcut.handler(h.ctx)
@@ -240,8 +235,7 @@ test("transcribe atalho grava, transcreve, insere no editor e limpa temporários
     assert.equal(calls[0].apiKey, "sk-or-key")
     assert.equal(Buffer.from(calls[0].audio).toString(), WAV_BYTES.toString())
     assert.equal(h.getEditorText(), "prefixo olá mundo")
-    assert.match(footerText(h), /mic/)
-    assert.doesNotMatch(footerText(h), /● mic/)
+    assert.equal(micStatus(h), "mic")
     assert.equal(existsSync(dirname(fake.recorders[0].wavPath)), false)
 
     h.setEditorText("   ")
@@ -251,42 +245,32 @@ test("transcribe atalho grava, transcreve, insere no editor e limpa temporários
   })
 })
 
-test("transcribe microfone fixo no rodapé alterna gravação e só reage ao clique nele", async () => {
+test("transcribe usa só status nativo no rodapé e nunca sobrescreve footer, modelo ou thinking", async () => {
   await withAgentDir(async (dir) => {
     writeTranscribeConfig(dir, { apiKey: "sk-or-key" })
     const f = createFakePi()
     const fake = fakeRecorderFactory()
-    installTranscribe(f.pi, {
-      startRecorder: fake.startRecorder,
-      transcribe: async () => "texto",
-    })
+    installTranscribe(f.pi, { startRecorder: fake.startRecorder })
     const h = createCustomUiHarness()
+    h.ctx.model = { id: "deepseek-v4.1-flash", provider: "opencode-go" }
+    h.ctx.thinkingLevel = "high"
     await f.handlers.session_start[0]({}, h.ctx)
-    h.setFooterStatuses([["cota", "OpenCode Go 66%"]]) // status continua à esquerda
+    assert.equal(micStatus(h), "mic")
 
-    const width = 60
-    const component = footerComponent(h)
-    const lines = component.render(width)
-    assert.match(lines[2]!, /OpenCode Go 66%.*mic/)
-    assert.ok(visibleWidth(lines[2]!) <= width)
-    const x = width - 1
-    assert.equal(component.handleMouse({ type: "move", x, y: 2 }), undefined)
-    assert.equal(component.handleMouse({ type: "click", button: "right", x, y: 2 }), undefined)
-    assert.equal(component.handleMouse({ type: "click", button: "left", x: 0, y: 2 }), undefined)
-    assert.equal(component.handleMouse({ type: "click", button: "left", x, y: 0 }), undefined)
-    assert.deepEqual(component.handleMouse({ type: "click", button: "left", x, y: 2 }), {
-      handled: true,
-    })
-    await waitUntil(() => fake.recorders.length === 1)
-    component.render(width)
-    assert.match(component.render(width)[2]!, /● mic/)
+    h.ctx.model = { id: "kimi-k3.2-flash", provider: "opencode-go" }
+    h.ctx.thinkingLevel = "max"
+    await f.shortcuts.get("alt+m")!.handler(h.ctx)
 
-    assert.deepEqual(component.handleMouse({ type: "click", button: "left", x, y: 2 }), {
-      handled: true,
-    })
-    await waitUntil(() => h.getEditorText() === "texto")
-    assert.match(component.render(width)[2]!, /mic/)
-    assert.doesNotMatch(component.render(width)[2]!, /● mic/)
+    assert.equal(h.getFooter(), undefined, "não deve chamar ui.setFooter")
+    assert.equal(f.handlers.model_select, undefined)
+    assert.equal(f.handlers.thinking_level_select, undefined)
+    assert.deepEqual(h.ctx.model, { id: "kimi-k3.2-flash", provider: "opencode-go" })
+    assert.equal(h.ctx.thinkingLevel, "max")
+    assert.equal(micStatus(h), "● mic")
+
+    await f.handlers.session_shutdown[0]({}, h.ctx)
+    assert.equal(micStatus(h), undefined)
+    assert.equal(h.getFooter(), undefined)
   })
 })
 
@@ -343,7 +327,7 @@ test("transcribe avisa sem chave, falha ao iniciar, falha na gravação e falha 
       await f.handlers.session_start[0]({}, h.ctx)
       await shortcut.handler(h.ctx)
       const stopping = shortcut.handler(h.ctx)
-      await waitUntil(() => footerText(h).includes("... mic"))
+      await waitUntil(() => micStatus(h) === "... mic")
       h.setEditorText("mantido")
       await shortcut.handler(h.ctx)
       assert.match(h.notices.at(-1)![0], /Aguarde a transcrição terminar/)
@@ -380,8 +364,57 @@ test("transcribe transcreve quando o gravador encerra sozinho e limpa ao encerra
     await f.handlers.session_shutdown[0]({}, h.ctx)
     assert.equal(fake.recorders[1].calls.kill, 1)
     assert.equal(existsSync(dirname(fake.recorders[1].wavPath)), false)
-    assert.equal(h.getFooter(), undefined)
+    assert.equal(micStatus(h), undefined)
   })
+})
+
+test("pickCaptureDevice evita fonte Bluetooth e mantém o padrão quando seguro", () => {
+  const status = [
+    "Audio",
+    " ├─ Sources:",
+    " │  *   54. Mic interno  [vol: 1.00]",
+    " │      55. Headset BT",
+    " │  ",
+    " ├─ Filters:",
+  ].join("\n")
+  assert.deepEqual(parseWpctlSources(status), [
+    { id: 54, isDefault: true },
+    { id: 55, isDefault: false },
+  ])
+  assert.deepEqual(parseWpctlSources("sem seção"), [])
+
+  const internal = '      node.name = "alsa_input.pci-0000_00_1f.3.analog-stereo"\n      device.bus = "pci"'
+  const bluetooth = '      node.name = "bluez_input.C4_33_96_12_87_A2.0"\n      device.bus = "bluetooth"'
+
+  // padrão Bluetooth -> escolhe o interno
+  const statusBt = [
+    "Audio",
+    " ├─ Sources:",
+    " │  *   55. Headset BT",
+    " │      54. Mic interno  [vol: 1.00]",
+    " │  ",
+    " ├─ Filters:",
+  ].join("\n")
+  assert.equal(
+    pickCaptureDevice((cmd, args) => {
+      if (cmd !== "wpctl") return undefined
+      if (args[0] === "status") return statusBt
+      if (args[0] === "inspect") return args[1] === "55" ? bluetooth : internal
+      return undefined
+    }),
+    "alsa_input.pci-0000_00_1f.3.analog-stereo",
+  )
+  // padrão já é interno -> mantém default (undefined)
+  assert.equal(
+    pickCaptureDevice((cmd, args) => {
+      if (cmd !== "wpctl") return undefined
+      if (args[0] === "status") return status
+      if (args[0] === "inspect") return args[1] === "55" ? bluetooth : internal
+      return undefined
+    }),
+    undefined,
+  )
+  assert.equal(pickCaptureDevice(() => undefined), undefined)
 })
 
 test("startGstreamerRecorder reporta binário ausente e tolera stop/kill", async () => {
