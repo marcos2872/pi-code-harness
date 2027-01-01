@@ -374,6 +374,15 @@ function discoverAgentDefinitions(): ListedAgentDefinition[] {
   return SUBAGENT_ALLOWLIST ? all.filter((a) => SUBAGENT_ALLOWLIST.has(a.name)) : all;
 }
 
+function resolveProjectTrustOverride(
+  ctx: { cwd?: string; isProjectTrusted?: () => boolean } | undefined,
+  effectiveCwd: string | null,
+): boolean | null {
+  if (!ctx || typeof ctx.isProjectTrusted !== "function") return null;
+  if (effectiveCwd && (!ctx.cwd || resolve(effectiveCwd) !== resolve(ctx.cwd))) return null;
+  return ctx.isProjectTrusted();
+}
+
 function resolveSubagentPaths(
   params: Static<typeof SubagentParams>,
   agentDefs: AgentDefaults | null,
@@ -1042,6 +1051,9 @@ function applySandboxToParts(
     parts.push("--model", shellEscape(model));
   }
 
+  if (loadout.projectTrust === true) parts.push("--approve");
+  else if (loadout.projectTrust === false) parts.push("--no-approve");
+
   if (loadout.identity) {
     const flag = loadout.systemPromptMode === "replace" ? "--system-prompt" : "--append-system-prompt";
     const spTimestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
@@ -1328,6 +1340,7 @@ export const __test__ = {
   resolveLaunchBehavior,
   resolveEffectiveInteractive,
   buildSubagentToolAllowlist,
+  resolveProjectTrustOverride,
   applySandboxToParts,
   buildPiPromptArgs,
   formatWidgetRightLabel,
@@ -1575,6 +1588,7 @@ async function launchSubagent(
     autoExit: agentDefs?.autoExit ?? false,
     cwd: effectiveCwd ?? null,
     agentDir: resolvedAgentDir,
+    projectTrust: resolveProjectTrustOverride(ctx, effectiveCwd),
   };
   writeSubagentLoadout(subagentSessionFile, loadout);
 

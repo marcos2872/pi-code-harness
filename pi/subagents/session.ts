@@ -114,6 +114,8 @@ export interface SubagentLoadout {
   cwd: string | null;
   /** PI_CODING_AGENT_DIR the subagent resolved config/extensions from, or null. */
   agentDir: string | null;
+  /** Project-trust decision inherited when the child cwd equals the parent cwd, or null. */
+  projectTrust?: boolean | null;
 }
 
 /** Path of the loadout sidecar written next to a subagent session file. */

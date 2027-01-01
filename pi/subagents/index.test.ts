@@ -672,6 +672,15 @@ test("buildSubagentToolAllowlist e buildPiPromptArgs", () => {
   );
 });
 
+test("resolveProjectTrustOverride só herda no mesmo cwd", () => {
+  assert.equal(T.resolveProjectTrustOverride(undefined, null), null);
+  assert.equal(T.resolveProjectTrustOverride({ cwd: "/a" }, null), null);
+  assert.equal(T.resolveProjectTrustOverride({ cwd: "/a", isProjectTrusted: () => true }, null), true);
+  assert.equal(T.resolveProjectTrustOverride({ cwd: "/a", isProjectTrusted: () => false }, null), false);
+  assert.equal(T.resolveProjectTrustOverride({ cwd: "/a", isProjectTrusted: () => true }, "/a"), true);
+  assert.equal(T.resolveProjectTrustOverride({ cwd: "/a", isProjectTrusted: () => true }, "/b"), null);
+});
+
 test("applySandboxToParts escreve identity e reconstrói whitelist", () => {
   const artifactDir = tempDir("artifacts");
   const parts: string[] = ["pi", "--print"];
@@ -688,9 +697,12 @@ test("applySandboxToParts escreve identity e reconstrói whitelist", () => {
       autoExit: true,
       cwd: null,
       agentDir: null,
+      projectTrust: true,
     },
     { artifactDir, name: "Worker Name!" },
   );
+  assert.ok(parts.includes("--approve"));
+  assert.equal(parts.includes("--no-approve"), false);
   assert.ok(parts.includes("--model"));
   assert.ok(parts.includes("'anthropic/claude-3:high'"));
   assert.ok(parts.includes("--system-prompt"));
@@ -717,10 +729,13 @@ test("applySandboxToParts escreve identity e reconstrói whitelist", () => {
       autoExit: false,
       cwd: null,
       agentDir: null,
+      projectTrust: false,
     },
     { artifactDir, name: "!!!" },
   );
   assert.ok(parts2.includes("--append-system-prompt"));
+  assert.ok(parts2.includes("--no-approve"));
+  assert.equal(parts2.includes("--approve"), false);
   assert.equal(parts2.includes("--no-extensions"), false);
   const files2 = readdirSync(contextDir);
   assert.ok(files2.some((f) => f.startsWith("subagent-sysprompt-")));
@@ -1146,6 +1161,7 @@ test("subagent launch Pi: sucesso, widget, status refresh e renderers", async ()
   const uiCtx = {
     ...ctx,
     hasUI: true,
+    isProjectTrusted: () => true,
     ui: {
       ...ctx.ui,
       setWidget(id: string, factory: any, opts: any) {
@@ -1176,6 +1192,7 @@ test("subagent launch Pi: sucesso, widget, status refresh e renderers", async ()
   );
   assert.equal(result.details.status, "started");
   assert.equal(result.details.name, "Explore");
+  assert.match(readFileSync(result.details.launchScriptFile, "utf8"), /--approve/);
 
   const statusMsg = await waitForMessage(
     (entry) => entry.message.customType === "subagent_status",
@@ -1450,6 +1467,7 @@ test("subagent_message resume: réplay de sandbox e watcher", async () => {
     autoExit: true,
     cwd: project,
     agentDir,
+    projectTrust: true,
   });
 
   const { ctx } = makeCtx({
@@ -1479,7 +1497,9 @@ test("subagent_message resume: réplay de sandbox e watcher", async () => {
 
   // O loadout foi reaplicado nos artefatos (script de resume e mensagem).
   const scriptsDir = join(artifactDir, "subagent-scripts");
-  assert.ok(readdirSync(scriptsDir).some((f) => f.includes("worker-resume-resume")));
+  const resumeScript = readdirSync(scriptsDir).find((f) => f.includes("worker-resume-resume"));
+  assert.ok(resumeScript);
+  assert.match(readFileSync(join(scriptsDir, resumeScript), "utf8"), /--approve/);
   const resumeMsgDir = join(artifactDir, "subagent-resume");
   assert.ok(readdirSync(resumeMsgDir).some((f) => f.includes("worker-resume")));
   const contextDir = join(artifactDir, "context");
