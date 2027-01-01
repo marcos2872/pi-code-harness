@@ -42,6 +42,15 @@ Port MIT de `amosblomqvist/pi-config` (cabeçalho preservado).
 - **Ciclo**: com UI, consulta no `session_start` e a cada 10 minutos (`INTERVALO_MS`), timeout de 15 s por requisição. Erros viram aviso e mantêm o último valor bom; sem credenciais mostra mensagem apropriada. Em sessões headless (sem UI, `-p`, benchmark, subagentes) **não consulta a rede no startup**; `/cota` consulta sob demanda.
 - **Testes**: `pi/lib/quota.test.ts` (parsers Copilot/Go, formatação de resumo/status/renovação).
 
+## `transcribe` (`pi/extensions/transcribe.ts` + `pi/lib/transcribe.ts`)
+
+- **Papel**: transcrição de voz para o campo de input do chat, em português, via OpenRouter (`fish-audio/transcribe-2-pro:free`).
+- **Uso**: `F2` (dentro do arapua) ou `Alt+M`/`Ctrl+Alt+M` (terminais normais) inicia/para a gravação. O terminal embutido do arapua descarta `Alt+letra` e `Ctrl+Alt+letra` antes de enviar ao PTY (o encoder Ghostty dele só emite bytes quando há texto/utf8, que esses combos não carregam); por isso `F2` é o atalho confiável ali; ao parar, o WAV é enviado para `POST /api/v1/audio/transcriptions` com `language=pt`, as tags `<|speaker:N|>` e cues `[...]` do Fish Audio são removidas e o texto é inserido no editor (sem enviar). A extensão não sobrescreve o rodapé nem toca em modelo/thinking level: publica apenas `ctx.ui.setStatus("mic", ...)` (`mic` ocioso, `● mic` gravando, `... mic` transcrevendo), exibido na linha nativa de status do rodapé.
+- **Configuração**: `/transcribe` (ou `/transcribe chave`) sempre abre o modal e pede a chave do OpenRouter; chave nova substitui a anterior, e cancelar/vazio mantém a atual. `/transcribe status` mostra o status sem abrir modal; `/transcribe limpar` remove. A chave fica em `<agent-dir>/transcribe.json` (`0600`); `OPENROUTER_API_KEY` do ambiente é usada como fallback. Em headless imprime o status em stdout (ou stderr em `--mode json`).
+- **Gravação**: `gst-launch-1.0` com `pulsesrc` (PipeWire/PulseAudio), WAV mono 16 kHz; requer GStreamer com `gstreamer1-plugins-good`. Arquivo temporário é apagado ao fim/erro/encerramento da sessão; gravação em andamento é interrompida no `session_shutdown`.
+- **Limites**: tier gratuito do OpenRouter (50 req/dia sem US$10 em créditos; 1000/dia com US$10); o áudio vai para OpenRouter → Fish Audio. Erros HTTP comuns (401/402/429/502) viram avisos em português.
+- **Testes**: `pi/lib/transcribe.test.ts` (limpeza de tags, parsing/erros, chamada multipart, config) e `tests/ext-transcribe.test.ts` (comando, rodapé/atalho, fluxo de gravação/transcrição com gravador fake).
+
 ## `web_fetch` (`pi/extensions/web-fetch.ts`)
 
 Port MIT de `amosblomqvist/pi-config`, com dependências no `package.json` raiz: `@mozilla/readability`, `linkedom`, `turndown`, `unpdf`.

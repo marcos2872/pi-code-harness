@@ -14,6 +14,7 @@ Resolvido por `--agent-dir`, `PI_CODING_AGENT_DIR` ou `~/.pi/agent`:
 | `<agent-dir>/settings.json` | Settings do Pi (provider/modelo default, packages etc.). |
 | `<agent-dir>/models-store.json` | Catálogo de modelos do Pi. |
 | `<agent-dir>/subagents.json` | Override global de modelo por subagente (`{ "models": { ... } }`). |
+| `<agent-dir>/transcribe.json` | Chave da API do OpenRouter para `/transcribe` (`{ "apiKey": "..." }`, `0600`). `OPENROUTER_API_KEY` do ambiente é fallback. |
 | `<agent-dir>/agents/*.md` | Perfis globais de subagente (sobrescrevem os empacotados pelo nome). |
 | `<agent-dir>/extensions/ai-memory-pi.ts` | Extensão gerada pelo `ai-memory setup --agent pi` (instalada/atualizada pelo `make sync`/`make sync-local`). |
 | `<agent-dir>/git/github.com/DietrichGebert/ponytail` | Clone do pacote oficial do ponytail instalado/atualizado pelo `make sync`/`make sync-local` via `pi install`/`pi update`; a entrada npm legada (`npm:@dietrichgebert/ponytail`) é removida para evitar duplicação. |
